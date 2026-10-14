@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="RazorFmt.Cli/RazorFmt.Cli.csproj" />
+  <Project Path="RazorFmt.Core.Tests/RazorFmt.Core.Tests.csproj" />
+  <Project Path="RazorFmt.Core/RazorFmt.Core.csproj" />
+</Solution>

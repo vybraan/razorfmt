@@ -1,0 +1,231 @@
+namespace RazorFmt.Core.Formatting;
+
+/// <summary>A discovered <c>@code</c> / <c>@functions</c> block.</summary>
+/// <param name="OpenLine">Index of the line containing the directive.</param>
+/// <param name="BraceLine">Index of the line containing the opening <c>{</c>.</param>
+/// <param name="CloseLine">Index of the line containing the matching <c>}</c>.</param>
+/// <param name="Body">Roslyn-formatted body lines, relative to indent 0.</param>
+internal sealed record CodeBlock(int OpenLine, int BraceLine, int CloseLine, IReadOnlyList<string> Body);
+
+internal static class CodeBlocks
+{
+    public static List<CodeBlock> Find(
+        string[] lines,
+        CSharpBlockFormatter formatter,
+        FormatterOptions options,
+        List<FormatterDiagnostic> diagnostics)
+    {
+        var result = new List<CodeBlock>();
+        var starts = LineStarts(lines);
+        var text = string.Join("\n", lines);
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var t = lines[i].TrimStart();
+            if (!IsCodeDirective(t)) continue;
+
+            if (!TryFindBrace(lines, starts, i, out int braceLine, out int braceCol))
+            {
+                diagnostics.Add(new FormatterDiagnostic("RF010", "Could not find opening brace for @code/@functions block", i + 1));
+                continue;
+            }
+
+            int openOffset = starts[braceLine] + braceCol;
+            if (!TryFindMatchingBrace(text, openOffset, out int closeOffset))
+            {
+                diagnostics.Add(new FormatterDiagnostic("RF011", "Unclosed @code/@functions block", i + 1));
+                continue;
+            }
+
+            int closeLine = LineOfOffset(starts, closeOffset);
+            // The emitter writes the directive, body and closing brace on separate
+            // lines. Inline bodies or trailing content would be discarded by it.
+            if (braceLine == closeLine ||
+                lines[braceLine][(braceCol + 1)..].Trim().Length != 0 ||
+                lines[closeLine][(closeOffset - starts[closeLine] + 1)..].Trim().Length != 0)
+            {
+                diagnostics.Add(new FormatterDiagnostic("RF013", "Inline or trailing content in @code/@functions is not supported", i + 1));
+                continue;
+            }
+
+            var bodyText = text[(openOffset + 1)..closeOffset];
+            IReadOnlyList<string> body;
+            try
+            {
+                body = formatter.Format(bodyText, options);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add(new FormatterDiagnostic("RF012", "Roslyn failed to format @code block: " + ex.Message, i + 1));
+                continue;
+            }
+
+            result.Add(new CodeBlock(i, braceLine, closeLine, body));
+            i = closeLine; // continue after the block
+        }
+
+        return result;
+    }
+
+    private static bool IsCodeDirective(string trimmed) =>
+        MatchesKeyword(trimmed, "@code") || MatchesKeyword(trimmed, "@functions");
+
+    // True when the text starts with the keyword and is not followed by an identifier char.
+    private static bool MatchesKeyword(string s, string keyword)
+    {
+        if (!s.StartsWith(keyword, StringComparison.Ordinal)) return false;
+        if (s.Length == keyword.Length) return true;
+        char after = s[keyword.Length];
+        return !(char.IsLetterOrDigit(after) || after == '_');
+    }
+
+    private static bool TryFindBrace(string[] lines, int[] starts, int fromLine, out int line, out int col)
+    {
+        for (int l = fromLine; l < lines.Length; l++)
+        {
+            int idx = lines[l].IndexOf('{');
+            if (idx >= 0) { line = l; col = idx; return true; }
+            // Stop scanning if we hit obvious markup before a brace.
+            var t = lines[l].TrimStart();
+            if (l > fromLine && t.StartsWith('<')) break;
+        }
+        line = col = -1;
+        return false;
+    }
+
+    /// <summary>C#-aware scan for the <c>}</c> matching the <c>{</c> at <paramref name="openOffset"/>.</summary>
+    private static bool TryFindMatchingBrace(string text, int openOffset, out int closeOffset)
+    {
+        int depth = 0;
+        int i = openOffset;
+        int n = text.Length;
+
+        while (i < n)
+        {
+            char c = text[i];
+
+            // Line comment
+            if (c == '/' && i + 1 < n && text[i + 1] == '/')
+            {
+                i += 2;
+                while (i < n && text[i] != '\n') i++;
+                continue;
+            }
+            // Block comment
+            if (c == '/' && i + 1 < n && text[i + 1] == '*')
+            {
+                i += 2;
+                while (i + 1 < n && !(text[i] == '*' && text[i + 1] == '/')) i++;
+                i = Math.Min(n, i + 2);
+                continue;
+            }
+
+            // Verbatim string @"..." (and $@"...")
+            if ((c == '@' && i + 1 < n && text[i + 1] == '"') ||
+                (c == '$' && i + 2 < n && text[i + 1] == '@' && text[i + 2] == '"'))
+            {
+                i = c == '$' ? i + 2 : i + 1; // now at the quote
+                i++; // skip opening quote
+                while (i < n)
+                {
+                    if (text[i] == '"')
+                    {
+                        if (i + 1 < n && text[i + 1] == '"') { i += 2; continue; }
+                        i++;
+                        break;
+                    }
+                    i++;
+                }
+                continue;
+            }
+
+            // Raw string """...""" (3+ quotes)
+            if (c == '"' && CountRun(text, i, '"') >= 3)
+            {
+                int q = CountRun(text, i, '"');
+                int close = FindRawClose(text, i + q, q);
+                i = close < 0 ? n : close + q;
+                continue;
+            }
+
+            // Interpolated / regular string "$..."/"..."
+            if (c == '"' || (c == '$' && i + 1 < n && text[i + 1] == '"'))
+            {
+                if (c == '$') i++;
+                i++; // skip opening quote
+                while (i < n)
+                {
+                    if (text[i] == '\\') { i += 2; continue; }
+                    if (text[i] == '"') { i++; break; }
+                    i++;
+                }
+                continue;
+            }
+
+            // Char literal
+            if (c == '\'')
+            {
+                i++;
+                while (i < n)
+                {
+                    if (text[i] == '\\') { i += 2; continue; }
+                    if (text[i] == '\'') { i++; break; }
+                    i++;
+                }
+                continue;
+            }
+
+            if (c == '{') depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0) { closeOffset = i; return true; }
+            }
+            i++;
+        }
+
+        closeOffset = -1;
+        return false;
+    }
+
+    private static int CountRun(string text, int start, char ch)
+    {
+        int i = start;
+        while (i < text.Length && text[i] == ch) i++;
+        return i - start;
+    }
+
+    private static int FindRawClose(string text, int from, int quotes)
+    {
+        int i = from;
+        while (i < text.Length)
+        {
+            if (text[i] == '"' && CountRun(text, i, '"') >= quotes) return i;
+            i++;
+        }
+        return -1;
+    }
+
+    private static int[] LineStarts(string[] lines)
+    {
+        var starts = new int[lines.Length];
+        int offset = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            starts[i] = offset;
+            offset += lines[i].Length + 1; // +1 for the '\n' used when joining
+        }
+        return starts;
+    }
+
+    private static int LineOfOffset(int[] starts, int offset)
+    {
+        int lo = 0, hi = starts.Length - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    }
+}

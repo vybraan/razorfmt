@@ -1,0 +1,27 @@
+@page "/products"
+@inject IProductService Products
+
+<PageTitle>Products</PageTitle>
+<section class="toolbar">
+<h1>Products</h1>
+<EditForm Model="@filter">
+<InputText @bind-Value="filter.Name" />
+</EditForm>
+</section>
+@if (loading)
+{
+<p>Loading…</p>
+}
+else
+{
+<ul>
+@foreach (var product in products)
+{
+<li><ProductCard Product="product" /></li>
+}
+</ul>
+}
+@code {
+private bool loading=true;
+private List<Product> products = new();
+}

@@ -1,0 +1,22 @@
+namespace RazorFmt.Core;
+
+/// <summary>
+/// Options that control how <see cref="RazorFormatter"/> produces output.
+/// </summary>
+public sealed record FormatterOptions
+{
+    /// <summary>Number of spaces per indent level when <see cref="UseTabs"/> is false.</summary>
+    public int IndentSize { get; init; } = 4;
+
+    /// <summary>Indent with a single tab per level instead of spaces.</summary>
+    public bool UseTabs { get; init; }
+
+    /// <summary>Line ending written between output lines. Defaults to LF.</summary>
+    public string NewLine { get; init; } = "\n";
+
+    /// <summary>Collapse runs of blank lines and trim leading/trailing blank lines.</summary>
+    public bool NormalizeBlankLines { get; init; } = true;
+
+    /// <summary>Format the C# inside <c>@code</c> / <c>@functions</c> blocks with Roslyn.</summary>
+    public bool FormatCSharp { get; init; } = true;
+}
