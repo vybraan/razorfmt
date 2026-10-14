@@ -1,0 +1,12 @@
+@switch (state)
+{
+case Status.Active:
+<span>Active</span>
+break;
+default:
+@if (isVisible)
+{
+<span>Hidden</span>
+}
+break;
+}

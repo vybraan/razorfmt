@@ -32,6 +32,41 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void IndentsMultilineSwitchCasesAndResetsAfterSwitch()
+    {
+        const string input = "@switch (status)\n{\ncase Status.Active:\n<span>Active</span>\nbreak;\ndefault:\n<span>Other</span>\nbreak;\n}\n<p>After</p>\n";
+        const string expected = "@switch (status)\n{\n    case Status.Active:\n        <span>Active</span>\n        break;\n    default:\n        <span>Other</span>\n        break;\n}\n<p>After</p>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(F(input)));
+    }
+
+    [Fact]
+    public void SwitchInsideMarkupWithNestedRazorBlockKeepsCaseAlignment()
+    {
+        const string input = "<div>\n@switch (value) {\ncase 1:\n@if (ready)\n{\n<p>Yes</p>\n}\nbreak;\ncase 2:\n<p>Two</p>\nbreak;\n}\n</div>\n";
+        const string expected = "<div>\n    @switch (value) {\n        case 1:\n            @if (ready)\n            {\n                <p>Yes</p>\n            }\n            break;\n        case 2:\n            <p>Two</p>\n            break;\n    }\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(F(input)));
+    }
+
+    [Fact]
+    public void CaseLikeTextOutsideSwitchIsNotReindented()
+    {
+        const string input = "<div>\ncase 1:\n<span>Text</span>\n</div>\n";
+        const string expected = "<div>\n    case 1:\n    <span>Text</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+    }
+
+    [Fact]
+    public void NestedSwitchRestoresOuterCaseIndentation()
+    {
+        const string input = "@switch (outer)\n{\ncase 1:\n@switch (inner)\n{\ncase 2:\n<p>Two</p>\nbreak;\n}\nbreak;\ndefault:\n<p>Other</p>\nbreak;\n}\n";
+        const string expected = "@switch (outer)\n{\n    case 1:\n        @switch (inner)\n        {\n            case 2:\n                <p>Two</p>\n                break;\n        }\n        break;\n    default:\n        <p>Other</p>\n        break;\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(F(input)));
+    }
+
+    [Fact]
     public void FormatsCodeBlockWithRoslyn()
     {
         var input = "@code {\nprivate bool active=true;\npublic int X {get;set;}\n}\n";

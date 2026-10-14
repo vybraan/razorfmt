@@ -1,0 +1,63 @@
+using RazorFmt.Cli;
+
+namespace RazorFmt.Core.Tests;
+
+public class CliOptionsTests
+{
+    [Fact]
+    public void DirectoryDiscoverySkipsBuildGeneratedAndOtherFiles()
+    {
+        using var fixture = new TempTree();
+        fixture.Write("Pages/Index.razor", "<p>x</p>");
+        fixture.Write("Pages/Index.g.razor", "generated");
+        fixture.Write("Pages/Index.generated.razor", "generated");
+        fixture.Write("Pages/Index.cshtml", "out of scope");
+        fixture.Write("obj/Generated.razor", "generated");
+        fixture.Write("bin/Generated.razor", "generated");
+        fixture.Write("node_modules/Generated.razor", "generated");
+
+        var files = ProjectFiles.Discover(fixture.Root).ToList();
+        Assert.Single(files);
+        Assert.Equal("Index.razor", Path.GetFileName(files[0]));
+    }
+
+    [Fact]
+    public void EditorConfigInheritsAndOverridesBySection()
+    {
+        using var fixture = new TempTree();
+        fixture.Write(".editorconfig", "root = true\n[*.razor]\nindent_style = space\nindent_size = 2\nend_of_line = crlf\n");
+        fixture.Write("Pages/.editorconfig", "[**/*.razor]\nindent_size = 3\n");
+        var nested = fixture.Write("Pages/Sub/View.razor", "<p>x</p>");
+
+        var options = EditorConfig.ForFile(nested);
+        Assert.Equal(3, options.IndentSize);
+        Assert.False(options.UseTabs);
+        Assert.Equal("\r\n", options.NewLine);
+    }
+
+    [Fact]
+    public void EditorConfigDoesNotApplyCSharpSectionsToRazor()
+    {
+        using var fixture = new TempTree();
+        fixture.Write(".editorconfig", "root=true\n[*.cs]\nindent_size=8\n[*.razor]\nindent_style=tab\ntab_width=2\nindent_size=tab\n");
+        var path = fixture.Write("Page.razor", "<p>x</p>");
+        var options = EditorConfig.ForFile(path);
+        Assert.Equal(2, options.IndentSize);
+        Assert.True(options.UseTabs);
+    }
+
+    private sealed class TempTree : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "razorfmt-tests-" + Guid.NewGuid().ToString("N"));
+
+        public string Write(string relative, string contents)
+        {
+            var path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, contents);
+            return path;
+        }
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+}
