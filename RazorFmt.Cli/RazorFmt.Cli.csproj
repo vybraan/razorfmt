@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RazorFmt.Core\RazorFmt.Core.csproj" />
+    <None Include="..\README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -14,6 +15,7 @@
     <PackageId>RazorFmt.Cli</PackageId>
     <Version>0.1.0</Version>
     <Description>Standalone Razor formatter (experimental)</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
 </Project>
