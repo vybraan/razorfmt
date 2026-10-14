@@ -63,6 +63,8 @@ public sealed class RazorFormatter : IRazorFormatter
         int depth = 0;
         bool inRazorComment = false, inHtmlComment = false;
         string? raw = null;
+        bool pendingSwitch = false;
+        var switches = new Stack<SwitchBlock>();
         int i = 0;
 
         while (i < lines.Length)
@@ -70,6 +72,7 @@ public sealed class RazorFormatter : IRazorFormatter
             // @code / @functions block: emit opener + Roslyn body + closing brace.
             if (blocks.TryGetValue(i, out var block))
             {
+                pendingSwitch = false;
                 for (int l = i; l <= block.BraceLine; l++)
                     output.Add(Pad(padUnit, depth) + lines[l].Trim());
                 foreach (var bodyLine in block.Body)
@@ -136,6 +139,27 @@ public sealed class RazorFormatter : IRazorFormatter
                 continue;
             }
 
+            // Case labels align with the switch body; statements/markup inside a
+            // case get one extra level until the next label or the switch closes.
+            if (switches.TryPeek(out var current) &&
+                depth == current.BodyDepth + (current.InCase ? 1 : 0))
+            {
+                if (trimmed == "}")
+                {
+                    if (current.InCase) depth--;
+                    switches.Pop();
+                }
+                else if (IsCaseLabel(trimmed))
+                {
+                    if (current.InCase) depth--;
+                    output.Add(Pad(padUnit, depth) + trimmed);
+                    depth++;
+                    current.InCase = true;
+                    i++;
+                    continue;
+                }
+            }
+
             // Indentation for a normal markup / Razor line.
             int delta = TagDelta(trimmed);
             bool leadingClose = trimmed.StartsWith("</", StringComparison.Ordinal) || trimmed[0] == '}';
@@ -146,6 +170,14 @@ public sealed class RazorFormatter : IRazorFormatter
             depth = Math.Max(0, depth - dedent);
             output.Add(Pad(padUnit, depth) + trimmed);
             depth = Math.Max(0, depth + indent);
+            if ((trimmed == "{" && pendingSwitch) ||
+                (IsSwitchDirective(trimmed) && trimmed.EndsWith('{')))
+            {
+                switches.Push(new SwitchBlock(depth));
+                pendingSwitch = false;
+            }
+            else if (IsSwitchDirective(trimmed)) pendingSwitch = true;
+            else pendingSwitch = false;
             i++;
         }
 
@@ -153,6 +185,20 @@ public sealed class RazorFormatter : IRazorFormatter
     }
 
     private static string Pad(string unit, int depth) => depth <= 0 ? "" : string.Concat(Enumerable.Repeat(unit, depth));
+
+    private sealed class SwitchBlock(int bodyDepth)
+    {
+        public int BodyDepth { get; } = bodyDepth;
+        public bool InCase { get; set; }
+    }
+
+    private static bool IsSwitchDirective(string line) =>
+        line.StartsWith("@switch", StringComparison.Ordinal) &&
+        (line.Length == 7 || !char.IsLetterOrDigit(line[7]) && line[7] != '_');
+
+    private static bool IsCaseLabel(string line) =>
+        line.EndsWith(':') &&
+        (line.StartsWith("case ", StringComparison.Ordinal) || line == "default:");
 
     private static bool ContainsCloseTag(string line, string tag) =>
         line.Contains("</" + tag, StringComparison.OrdinalIgnoreCase);
