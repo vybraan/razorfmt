@@ -9,6 +9,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>razorfmt</ToolCommandName>
+    <PackageId>RazorFmt.Cli</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Standalone Razor formatter (experimental)</Description>
   </PropertyGroup>
 
 </Project>
