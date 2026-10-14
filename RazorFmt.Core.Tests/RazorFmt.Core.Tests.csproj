@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RazorFmt.Core\RazorFmt.Core.csproj" />
+    <ProjectReference Include="..\RazorFmt.Cli\RazorFmt.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>

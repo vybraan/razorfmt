@@ -1,0 +1,122 @@
+using System.Diagnostics;
+
+namespace RazorFmt.Core.Tests;
+
+public class CliIntegrationTests
+{
+    [Fact]
+    public void DirectoryCheckWriteAndCheckAgainRespectEditorConfigAndExclusions()
+    {
+        string root = NewDirectory();
+        try
+        {
+            File.WriteAllText(Path.Combine(root, ".editorconfig"), "root = true\n[*.razor]\nindent_size = 2\nend_of_line = crlf\n");
+            string page = Write(root, "Pages/Index.razor", "<div>\n<p>x</p>\n</div>\n");
+            Write(root, "obj/Bad.razor", "</broken>\n");
+
+            var before = Run("--check", root);
+            Assert.Equal(1, before.ExitCode);
+            Assert.Contains("would reformat", before.Stdout);
+            Assert.Empty(before.Stderr);
+
+            var write = Run("--write", root);
+            Assert.Equal(0, write.ExitCode);
+            Assert.Equal("<div>\r\n  <p>x</p>\r\n</div>\r\n", File.ReadAllText(page));
+
+            var after = Run("--check", root);
+            Assert.Equal(0, after.ExitCode);
+            Assert.Empty(after.Stdout);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void MalformedFileIsNotWrittenAndExitsThree()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string original = "<div>\n<span>broken\n</div>\n";
+            string file = Write(root, "Broken.razor", original);
+            var result = Run("--write", file);
+            Assert.Equal(3, result.ExitCode);
+            Assert.Equal(original, File.ReadAllText(file));
+            Assert.Empty(result.Stdout);
+            Assert.Contains("RF020", result.Stderr);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void StdinFailureDoesNotPrintSourceAndUsageErrorsExitTwo()
+    {
+        var bad = RunWithInput("</div>\n");
+        Assert.Equal(3, bad.ExitCode);
+        Assert.Empty(bad.Stdout);
+        Assert.Contains("RF020", bad.Stderr);
+
+        Assert.Equal(2, Run("--write", "--check").ExitCode);
+        Assert.Equal(2, Run("--unknown").ExitCode);
+    }
+
+    [Fact]
+    public void ExplicitCshtmlFileIsRejectedWithoutChanges()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string source = "<div>\n<p>Never format this</p>\n</div>\n";
+            string file = Write(root, "Index.cshtml", source);
+            var result = Run("--write", file);
+            Assert.Equal(2, result.ExitCode);
+            Assert.Contains("only .razor files", result.Stderr);
+            Assert.Equal(source, File.ReadAllText(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static string NewDirectory()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "razorfmt-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string Write(string root, string relative, string contents)
+    {
+        string path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, contents);
+        return path;
+    }
+
+    private static (int ExitCode, string Stdout, string Stderr) Run(params string[] arguments) =>
+        RunWithInput(null, arguments);
+
+    private static (int ExitCode, string Stdout, string Stderr) RunWithInput(string? input, params string[] arguments)
+    {
+        // ProjectReference builds the CLI alongside this test assembly. Run the
+        // executable from its own output folder so its runtimeconfig is present.
+        string configuration = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!.Name;
+        string cli = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..",
+            "RazorFmt.Cli", "bin", configuration, "net10.0", "RazorFmt.Cli.dll"));
+        Assert.True(File.Exists(cli), $"CLI was not built: {cli}");
+
+        var start = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add(cli);
+        foreach (string arg in arguments) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        if (input is not null) process.StandardInput.Write(input);
+        process.StandardInput.Close();
+        string stdout = process.StandardOutput.ReadToEnd();
+        string stderr = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(30_000), "CLI did not exit within 30 seconds");
+        return (process.ExitCode, stdout, stderr);
+    }
+}
