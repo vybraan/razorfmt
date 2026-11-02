@@ -1,5 +1,27 @@
 # RazorFmt
 
-RazorFmt is an experimental command-line formatter for `.razor` and `.cshtml` files. It indents markup, and formats the C# in `@code` / `@functions`, pure-C# `@{ ... }` blocks, common Razor control-flow headers, and single-line `@( ... )` expressions with Roslyn.
+RazorFmt is an experimental command-line formatter for `.razor` and `.cshtml` files. It indents markup and formats the C# in `@code` / `@functions`, pure-C# `@{ ... }` blocks, control-flow headers, and `@( ... )` expressions with Roslyn.
 
-It supports stdin, individual files, and recursive `--check` / `--write` runs. Files keep their original encoding (UTF-8 with or without a BOM, UTF-16, UTF-32) and line endings, with `.editorconfig` `end_of_line` taking precedence. Review changes before using `--write` on a project.
+## Install
+
+```shell
+dotnet tool install --global RazorFmt.Cli
+```
+
+## Usage
+
+```shell
+razorfmt Page.razor          # print the formatted file to stdout
+razorfmt --check .           # list files that would change
+razorfmt --write .           # rewrite files in place
+```
+
+Directories are scanned recursively for `.razor` and `.cshtml` files. A file is only rewritten when formatting succeeds; malformed or unsupported input is reported and left unchanged. Files keep their original encoding and line endings, with `.editorconfig` `end_of_line` taking precedence.
+
+## Safety
+
+C# is formatted by Roslyn; RazorFmt only locates the spans. Unsupported structure fails closed instead of being guessed at. Run `--check` first and review changes before `--write`.
+
+## License
+
+MIT

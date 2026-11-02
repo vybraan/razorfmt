@@ -14,7 +14,13 @@
     <ToolCommandName>razorfmt</ToolCommandName>
     <PackageId>RazorFmt.Cli</PackageId>
     <Version>0.1.0</Version>
-    <Description>Standalone Razor formatter (experimental)</Description>
+    <Authors>vybraan</Authors>
+    <Title>RazorFmt</Title>
+    <Description>Experimental formatter for Razor (.razor and .cshtml) markup and C#.</Description>
+    <PackageTags>razor;blazor;cshtml;formatter;dotnet-tool</PackageTags>
+    <PackageProjectUrl>https://github.com/vybraan/razorfmt</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/vybraan/razorfmt</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
