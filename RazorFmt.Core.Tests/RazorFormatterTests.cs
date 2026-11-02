@@ -32,6 +32,52 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void ClosingBraceWithTrailingCommentStillClosesTheBlock()
+    {
+        const string input =
+            "<div>\n" +
+            "@foreach (var item in items)\n" +
+            "{\n" +
+            "<p>@item.Name</p>\n" +
+            "} // end foreach\n" +
+            "<p>after</p>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @foreach (var item in items)\n" +
+            "    {\n" +
+            "        <p>@item.Name</p>\n" +
+            "    } // end foreach\n" +
+            "    <p>after</p>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void SwitchClosingBraceWithTrailingCommentResetsCaseDepth()
+    {
+        const string input =
+            "@switch (kind)\n" +
+            "{\n" +
+            "case Kind.A:\n" +
+            "<p>a</p>\n" +
+            "break;\n" +
+            "} // end switch\n" +
+            "<span>after</span>\n";
+        const string expected =
+            "@switch (kind)\n" +
+            "{\n" +
+            "    case Kind.A:\n" +
+            "        <p>a</p>\n" +
+            "        break;\n" +
+            "} // end switch\n" +
+            "<span>after</span>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void IndentsMultilineSwitchCasesAndResetsAfterSwitch()
     {
         const string input = "@switch (status)\n{\ncase Status.Active:\n<span>Active</span>\nbreak;\ndefault:\n<span>Other</span>\nbreak;\n}\n<p>After</p>\n";
@@ -47,6 +93,15 @@ public class RazorFormatterTests
         const string expected = "<div>\n    @switch (value) {\n        case 1:\n            @if (ready)\n            {\n                <p>Yes</p>\n            }\n            break;\n        case 2:\n            <p>Two</p>\n            break;\n    }\n</div>\n";
         Assert.Equal(expected, F(input));
         Assert.Equal(expected, F(F(input)));
+    }
+
+    [Fact]
+    public void InlineCaseLabelsKeepTheirBodyIndented()
+    {
+        const string input = "@switch (x)\n{\ncase 1: <span>One</span>\nbreak;\ndefault: <span>Other</span>\nbreak;\n}\n";
+        const string expected = "@switch (x)\n{\n    case 1: <span>One</span>\n        break;\n    default: <span>Other</span>\n        break;\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
     }
 
     [Fact]
@@ -66,6 +121,299 @@ public class RazorFormatterTests
         Assert.Equal(expected, F(F(input)));
     }
 
+    [Theory]
+    [InlineData("@if(x==1)", "@if (x == 1)")]
+    [InlineData("@foreach(var item in items.Where(x=>x.Active))", "@foreach (var item in items.Where(x => x.Active))")]
+    [InlineData("@await foreach(var item in stream)", "@await foreach (var item in stream)")]
+    [InlineData("else if(count>0)", "else if (count > 0)")]
+    [InlineData("@for(int i=0;i<10;i++)", "@for (int i = 0; i < 10; i++)")]
+    [InlineData("@while(x<10)", "@while (x < 10)")]
+    [InlineData("@switch(value)", "@switch (value)")]
+    [InlineData("@using(var d = Begin())", "@using (var d = Begin())")]
+    [InlineData("@lock(sync)", "@lock (sync)")]
+    [InlineData("@catch(Exception ex)", "@catch (Exception ex)")]
+    public void FormatsRazorHeaderExpressionWithRoslyn(string header, string expected)
+    {
+        var result = Fmt.Format(header + "\n{\n<p>x</p>\n}\n");
+        Assert.True(result.Success, string.Join(", ", result.Diagnostics));
+        Assert.StartsWith(expected + "\n", result.FormattedText);
+    }
+
+    [Fact]
+    public void FormatsHeaderWithoutChangingParenthesesInsideStrings()
+    {
+        var input = "@if(label.Contains(\")\"))\n{\n<p>x</p>\n}\n";
+        var expected = "@if (label.Contains(\")\"))\n{\n    <p>x</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void HeaderFormattingPreservesWhitespaceInsideStrings()
+    {
+        var input = "@if(label==\"a  b\")\n{\n<p>x</p>\n}\n";
+        var output = F(input);
+        Assert.Contains("@if (label == \"a  b\")", output);
+    }
+
+    [Fact]
+    public void JoinsShortMultilineHeader()
+    {
+        const string input = "@if (model.IsActive\n    && model.Count>0)\n{\n<p>ok</p>\n}\n";
+        const string expected = "@if (model.IsActive && model.Count > 0)\n{\n    <p>ok</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void KeepsLongMultilineHeaderAndIndentsContinuationLines()
+    {
+        const string input =
+            "@if (customer is not null\n" +
+            "    && customer.Orders.Any(order => order.Status == OrderStatus.Active)\n" +
+            "    && customer.Orders.Count > 0)\n" +
+            "{\n" +
+            "<p>ok</p>\n" +
+            "}\n";
+        const string expected =
+            "@if (customer is not null\n" +
+            "    && customer.Orders.Any(order => order.Status == OrderStatus.Active)\n" +
+            "    && customer.Orders.Count > 0)\n" +
+            "{\n" +
+            "    <p>ok</p>\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsElseIfElseAndCatchWithBraceOnTheSameLine()
+    {
+        const string input =
+            "<div>\n" +
+            "@if (a) {\n" +
+            "<p>x</p>\n" +
+            "}\n" +
+            "else if(c>0) {\n" +
+            "<p>y</p>\n" +
+            "}\n" +
+            "else {\n" +
+            "<p>n</p>\n" +
+            "}\n" +
+            "@try {\n" +
+            "<p>t</p>\n" +
+            "}\n" +
+            "catch (Exception ex) {\n" +
+            "<p>@ex.Message</p>\n" +
+            "}\n" +
+            "finally {\n" +
+            "<p>f</p>\n" +
+            "}\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @if (a) {\n" +
+            "        <p>x</p>\n" +
+            "    }\n" +
+            "    else if (c > 0) {\n" +
+            "        <p>y</p>\n" +
+            "    }\n" +
+            "    else {\n" +
+            "        <p>n</p>\n" +
+            "    }\n" +
+            "    @try {\n" +
+            "        <p>t</p>\n" +
+            "    }\n" +
+            "    catch (Exception ex) {\n" +
+            "        <p>@ex.Message</p>\n" +
+            "    }\n" +
+            "    finally {\n" +
+            "        <p>f</p>\n" +
+            "    }\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsLeadingCloseElseIfHeader()
+    {
+        const string input = "@if (a) {\n<p>x</p>\n} else if(b>0) {\n<p>y</p>\n}\n";
+        const string expected = "@if (a) {\n    <p>x</p>\n} else if (b > 0) {\n    <p>y</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void JoinsMultilineLeadingCloseElseIfHeader()
+    {
+        const string input = "@if (a) {\n<p>x</p>\n} else if (b\n    && c) {\n<p>y</p>\n}\n";
+        const string expected = "@if (a) {\n    <p>x</p>\n} else if (b && c) {\n    <p>y</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void MultilineHeaderWithTrailingBraceClosesItsBlock()
+    {
+        const string input = "@if (a\n    && b) {\n<p>x</p>\n}\n<p>after</p>\n";
+        const string expected = "@if (a && b) {\n    <p>x</p>\n}\n<p>after</p>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsExplicitRazorExpressionInText()
+    {
+        Assert.Equal("<p>Total: @(price * 1.2)</p>\n", F("<p>Total: @(price*1.2)</p>\n"));
+    }
+
+    [Fact]
+    public void FormatsExplicitRazorExpressionInAttribute()
+    {
+        const string input = "<FluentButton OnClick=\"@(()=>Select(item.Id))\">Go</FluentButton>\n";
+        const string expected = "<FluentButton OnClick=\"@(() => Select(item.Id))\">Go</FluentButton>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsMultipleRazorExpressionsOnOneLine()
+    {
+        Assert.Equal("<p>@(a) and @(b * 2)</p>\n", F("<p>@(a) and @(b*2)</p>\n"));
+    }
+
+    [Fact]
+    public void LeavesEscapedRazorExpressionAlone()
+    {
+        const string input = "<p>Literal: @@(a  +  b)</p>\n";
+        Assert.Equal(input, F(input));
+    }
+
+    [Fact]
+    public void DoesNotFormatMultilineRazorExpression()
+    {
+        const string input = "<p>@(\nprice*1.2)\n</p>\n";
+        var output = F(input);
+        Assert.Contains("@(", output);
+        Assert.Contains("price*1.2)", output);
+        Assert.DoesNotContain("price * 1.2", output);
+    }
+
+    [Fact]
+    public void IgnoresMarkupInsideRazorExpressionStrings()
+    {
+        const string input = "<div>\n<p>@(\"<div>\")</p>\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    <p>@(\"<div>\")</p>\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void IgnoresMarkupInExpressionAtStartOfLine()
+    {
+        const string input = "@(\"<div>\")\n<p>after</p>\n";
+        Assert.Equal(input, F(input));
+    }
+
+    [Fact]
+    public void DoesNotFormatDirectiveLikeIdentifier()
+    {
+        const string input = "@ifSomething(x==1)\n<div>x</div>\n";
+        Assert.Equal(input, F(input));
+    }
+
+    [Fact]
+    public void IndentsTextPseudoElementAndKeepsFollowingCodeAligned()
+    {
+        const string input = "<div>\n<text>\n<span>x</span>\n</text>\n</div>\n@if (ok)\n{\n<p>y</p>\n}\n";
+        const string expected = "<div>\n    <text>\n        <span>x</span>\n    </text>\n</div>\n@if (ok)\n{\n    <p>y</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void MultilineSelfClosingTagDoesNotIndentFollowingMarkup()
+    {
+        const string input =
+            "<div>\n" +
+            "<MyComponent\n" +
+            "    Foo=\"bar\"\n" +
+            "    Baz=\"qux\"\n" +
+            "/>\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <MyComponent\n" +
+            "        Foo=\"bar\"\n" +
+            "        Baz=\"qux\"\n" +
+            "        />\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void MultilineVoidTagIndentsAttributesWithoutIndentingFollowingMarkup()
+    {
+        const string input = "<div>\n<img\n    src=\"x.png\">\n<span>after</span>\n</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <img\n" +
+            "        src=\"x.png\">\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void MultilineTagClosingLineUpdatesNestingForFollowingTags()
+    {
+        const string input =
+            "<div>\n" +
+            "<FluentButton\n" +
+            "    OnClick=\"@(()=>Select(id))\">Go</FluentButton>\n" +
+            "<text>@(x+1)</text>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <FluentButton\n" +
+            "        OnClick=\"@(() => Select(id))\">Go</FluentButton>\n" +
+            "    <text>@(x + 1)</text>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void OptionalEndTagsCloseImplicitlyWithoutLeakingDepth()
+    {
+        const string input = "<ul>\n<li>a\n<li>b\n</ul>\n<p>one\n<p>two\n";
+        const string expected = "<ul>\n    <li>a\n    <li>b\n</ul>\n<p>one\n<p>two\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void ExplicitOptionalEndTagStillIndentsItsContent()
+    {
+        const string input = "<ul>\n<li>\n<span>x</span>\n</li>\n</ul>\n";
+        const string expected = "<ul>\n    <li>\n        <span>x</span>\n    </li>\n</ul>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void ParagraphClosesBeforeBlockElement()
+    {
+        const string input = "<p>text\n<div>x</div>\n<span>inline</span>\n";
+        const string expected = "<p>text\n<div>x</div>\n<span>inline</span>\n";
+        Assert.Equal(expected, F(input));
+    }
+
     [Fact]
     public void FormatsCodeBlockWithRoslyn()
     {
@@ -77,6 +425,35 @@ public class RazorFormatterTests
         Assert.Contains("\n    private bool active = true;", output);
         // Closing brace at column 0.
         Assert.EndsWith("\n}\n", output);
+    }
+
+    [Fact]
+    public void FormatsPureCSharpRazorCodeBlockWithRoslyn()
+    {
+        var input = "@{\nvar x=1;\nif(x>0){x++;}\n}\n<p>after</p>\n";
+        var output = F(input);
+        Assert.Contains("@{\n", output);
+        Assert.Contains("    var x = 1;", output);
+        Assert.Contains("    if (x > 0) { x++; }", output);
+        Assert.Contains("\n}\n<p>after</p>\n", output);
+        Assert.Equal(output, F(output));
+    }
+
+    [Fact]
+    public void LeavesMixedRazorCodeBlockAlone()
+    {
+        const string input = "@{\nvar x=1;\n<p>@x</p>\n}\n";
+        const string expected = "@{\n    var x=1;\n    <p>@x</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsCodeBlockWithTabsAtOneLevel()
+    {
+        var output = F("@code {\nprivate bool active=true;\n}\n", new FormatterOptions { UseTabs = true });
+        Assert.Contains("\n\tprivate bool active = true;\n", output);
+        Assert.DoesNotContain("\n\t\tprivate", output);
     }
 
     [Fact]
@@ -105,6 +482,23 @@ public class RazorFormatterTests
         var output = F(input);
         Assert.Contains("    keep   me", output);
         Assert.Contains("\tand me", output);
+    }
+
+    [Fact]
+    public void PreservesRawElementContentWhenTagDoesNotStartLine()
+    {
+        const string input = "<div><pre>\n    keep   me\n</pre></div>\n<p>after</p>\n";
+        Assert.Equal(input, F(input));
+        Assert.Equal(input, F(F(input)));
+    }
+
+    [Fact]
+    public void DoesNotDiscoverCodeBlockInsideRawElement()
+    {
+        const string input = "<div>\n<pre>\n@{\n}\n</pre>\n</div>\n";
+        const string expected = "<div>\n    <pre>\n@{\n}\n</pre>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
     }
 
     [Fact]

@@ -1,0 +1,10 @@
+<div>
+<p>Total: @(price*1.2)</p>
+<span>@(items.Count>0?items[0].Name:"none")</span>
+<FluentButton OnClick="@(()=>Select(item.Id))">Go</FluentButton>
+<FluentIcon Value="@(new Icons.Regular.Size16.Add())" />
+<p>@(a) and @(b*2)</p>
+<p>Markup in a string: @("<div>")</p>
+<p>Literal: @@(a  +  b)</p>
+<FluentTextField @bind-Value="model.Name" Label="@(model.Name??"empty")" />
+</div>

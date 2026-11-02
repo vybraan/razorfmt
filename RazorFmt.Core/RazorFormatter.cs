@@ -4,13 +4,20 @@ namespace RazorFmt.Core;
 
 /// <summary>
 /// Hybrid Razor formatter. Markup and Razor structure are re-indented by an
-/// in-house scanner; the C# inside <c>@code</c>/<c>@functions</c> blocks is
-/// formatted by Roslyn. The structural check rejects detected malformed
-/// markup and unsupported inline code-block shapes before emitting changes.
+/// in-house scanner with a markup tag stack; the C# inside
+/// <c>@code</c>/<c>@functions</c> blocks and common control-flow headers is
+/// formatted by Roslyn. The structural check rejects detected malformed markup
+/// and unsupported inline code-block shapes before emitting changes.
 /// </summary>
 public sealed class RazorFormatter : IRazorFormatter
 {
     private readonly CSharpBlockFormatter _csharp = new();
+
+    /// <summary>
+    /// Multiline headers are joined only when the formatted result stays short;
+    /// longer ones keep their line breaks so callers can still wrap conditions.
+    /// </summary>
+    private const int MaxJoinedHeaderLength = 100;
 
     /// <inheritdoc />
     public FormattingResult Format(string source, FormatterOptions? options = null)
@@ -53,19 +60,23 @@ public sealed class RazorFormatter : IRazorFormatter
         output.Add(""); // results in exactly one trailing newline after the join
     }
 
-    private static List<string> Indent(
+    private List<string> Indent(
         string[] lines,
         Dictionary<int, CodeBlock> blocks,
         FormatterOptions options)
     {
         var padUnit = options.UseTabs ? "\t" : new string(' ', Math.Max(1, options.IndentSize));
         var output = new List<string>(lines.Length);
-        int depth = 0;
+        var tags = new List<TagFrame>();
+        PendingTag? pendingTag = null;
+        int braceDepth = 0, caseDepth = 0;
         bool inRazorComment = false, inHtmlComment = false;
         string? raw = null;
         bool pendingSwitch = false;
         var switches = new Stack<SwitchBlock>();
         int i = 0;
+
+        int Depth() => tags.Count + braceDepth + caseDepth;
 
         while (i < lines.Length)
         {
@@ -73,6 +84,7 @@ public sealed class RazorFormatter : IRazorFormatter
             if (blocks.TryGetValue(i, out var block))
             {
                 pendingSwitch = false;
+                int depth = Depth();
                 for (int l = i; l <= block.BraceLine; l++)
                     output.Add(Pad(padUnit, depth) + lines[l].Trim());
                 foreach (var bodyLine in block.Body)
@@ -88,14 +100,53 @@ public sealed class RazorFormatter : IRazorFormatter
             if (raw is not null)
             {
                 output.Add(lines[i]);
-                if (ContainsCloseTag(trimmed, raw)) raw = null;
+                int close = trimmed.IndexOf("</" + raw, StringComparison.OrdinalIgnoreCase);
+                if (close >= 0)
+                {
+                    raw = null;
+                    // Tags after the raw close on the same line still affect nesting.
+                    int gt = FindTagEnd(trimmed, close);
+                    if (gt >= 0) ApplyTags(TagEvents(trimmed[(gt + 1)..]), tags, ref raw);
+                }
                 i++;
                 continue;
             }
-            if (StartsRawElement(trimmed, out var rawName))
+
+            // A tag opened on an earlier line is still collecting attributes.
+            // The open frame is already on the stack so continuation lines align
+            // one level under the tag. Pop it again if the tag closes itself.
+            if (pendingTag is not null)
             {
-                output.Add(Pad(padUnit, depth) + trimmed);
-                if (!ContainsCloseTag(trimmed, rawName)) raw = rawName;
+                string continuation = RazorExpressions.Format(trimmed, _csharp, options);
+                output.Add(continuation.Length == 0 ? "" : Pad(padUnit, Depth()) + continuation);
+                int gt = FindTagEnd(continuation, 0);
+                if (gt >= 0)
+                {
+                    bool selfClose = gt > 0 && continuation[gt - 1] == '/';
+                    bool rawStarted = false;
+                    if (pendingTag.Frame is not null)
+                    {
+                        if (selfClose || VoidElements.Contains(pendingTag.Name))
+                        {
+                            tags.Remove(pendingTag.Frame);
+                        }
+                        else if (IsRawElement(pendingTag.Name))
+                        {
+                            // Raw elements do not stay on the tag stack; their
+                            // content is emitted verbatim until the close tag.
+                            tags.Remove(pendingTag.Frame);
+                            if (!ContainsCloseTag(continuation[(gt + 1)..], pendingTag.Name))
+                            {
+                                raw = pendingTag.Name.ToLowerInvariant();
+                                rawStarted = true;
+                            }
+                        }
+                    }
+                    pendingTag = null;
+
+                    // Content after the tag's '>' can still open or close tags.
+                    if (!rawStarted) ApplyTags(TagEvents(continuation[(gt + 1)..]), tags, ref raw);
+                }
                 i++;
                 continue;
             }
@@ -103,28 +154,28 @@ public sealed class RazorFormatter : IRazorFormatter
             // Comments (Razor and HTML), may span lines.
             if (inRazorComment)
             {
-                output.Add(Pad(padUnit, depth) + trimmed);
+                output.Add(Pad(padUnit, Depth()) + trimmed);
                 if (trimmed.Contains("*@")) inRazorComment = false;
                 i++;
                 continue;
             }
             if (trimmed.StartsWith("@*", StringComparison.Ordinal))
             {
-                output.Add(Pad(padUnit, depth) + trimmed);
+                output.Add(Pad(padUnit, Depth()) + trimmed);
                 if (!trimmed.Contains("*@")) inRazorComment = true;
                 i++;
                 continue;
             }
             if (inHtmlComment)
             {
-                output.Add(Pad(padUnit, depth) + trimmed);
+                output.Add(Pad(padUnit, Depth()) + trimmed);
                 if (trimmed.Contains("-->")) inHtmlComment = false;
                 i++;
                 continue;
             }
             if (trimmed.StartsWith("<!--", StringComparison.Ordinal))
             {
-                output.Add(Pad(padUnit, depth) + trimmed);
+                output.Add(Pad(padUnit, Depth()) + trimmed);
                 if (!trimmed.Contains("-->")) inHtmlComment = true;
                 i++;
                 continue;
@@ -139,44 +190,135 @@ public sealed class RazorFormatter : IRazorFormatter
                 continue;
             }
 
+            // A control-flow header whose '(...)' spans lines. Join it when the
+            // formatted result stays readable; otherwise keep the line breaks and
+            // indent the continuation lines one level deeper.
+            if (RazorHeaders.TryFindStart(trimmed, out _, out int headerOpen) &&
+                CSharpBlockFormatter.FindMatchingParen(trimmed, headerOpen) < 0)
+            {
+                int end = RazorHeaders.FindSpanEnd(lines, i, headerOpen, out string joined);
+                if (end > i)
+                {
+                    string? single = RazorHeaders.CanJoinLines(joined)
+                        ? RazorHeaders.Format(RazorHeaders.Collapse(joined), _csharp, options)
+                        : null;
+
+                    if (single is not null && single.Length <= MaxJoinedHeaderLength)
+                    {
+                        trimmed = single;
+                        i = end; // the continuation lines are consumed
+                    }
+                    else
+                    {
+                        if (trimmed[0] == '}') braceDepth = Math.Max(0, braceDepth - 1);
+                        int headerDepth = Depth();
+                        output.Add(Pad(padUnit, headerDepth) + trimmed);
+                        for (int line = i + 1; line <= end; line++)
+                        {
+                            string continuation = lines[line].Trim();
+                            output.Add(continuation.Length == 0 ? "" : Pad(padUnit, headerDepth + 1) + continuation);
+                        }
+
+                        bool opensBrace = lines[end].TrimEnd().EndsWith('{');
+                        if (opensBrace)
+                        {
+                            braceDepth++;
+                            if (IsSwitchDirective(trimmed)) switches.Push(new SwitchBlock(Depth()));
+                        }
+                        pendingSwitch = !opensBrace && IsSwitchDirective(trimmed);
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+
             // Case labels align with the switch body; statements/markup inside a
             // case get one extra level until the next label or the switch closes.
             if (switches.TryPeek(out var current) &&
-                depth == current.BodyDepth + (current.InCase ? 1 : 0))
+                Depth() == current.BodyDepth + (current.InCase ? 1 : 0))
             {
-                if (trimmed == "}")
+                if (StructureCheck.IsClosingBraceLine(trimmed))
                 {
-                    if (current.InCase) depth--;
+                    if (current.InCase) caseDepth--;
                     switches.Pop();
                 }
                 else if (IsCaseLabel(trimmed))
                 {
-                    if (current.InCase) depth--;
-                    output.Add(Pad(padUnit, depth) + trimmed);
-                    depth++;
+                    if (current.InCase) caseDepth--;
+                    output.Add(Pad(padUnit, Depth()) + trimmed);
+                    caseDepth++;
                     current.InCase = true;
                     i++;
                     continue;
                 }
             }
 
-            // Indentation for a normal markup / Razor line.
-            int delta = TagDelta(trimmed);
-            bool leadingClose = trimmed.StartsWith("</", StringComparison.Ordinal) || trimmed[0] == '}';
-            int dedent = delta < 0 ? -delta : (leadingClose ? 1 : 0);
-            bool braceOpen = trimmed.EndsWith("{", StringComparison.Ordinal);
-            int indent = (delta > 0 ? delta : 0) + (braceOpen ? 1 : 0);
+            // Format the C# condition inside @if/@foreach/@for/etc. with Roslyn.
+            // The Razor keyword, braces and trailing content stay untouched.
+            string display = RazorHeaders.Format(trimmed, _csharp, options) ?? trimmed;
 
-            depth = Math.Max(0, depth - dedent);
-            output.Add(Pad(padUnit, depth) + trimmed);
-            depth = Math.Max(0, depth + indent);
-            if ((trimmed == "{" && pendingSwitch) ||
-                (IsSwitchDirective(trimmed) && trimmed.EndsWith('{')))
+            // Explicit @( ... ) expressions in text and attributes are C# too.
+            // Header lines are skipped: the expression may contain "@(" in a
+            // string, and the header itself is already formatted.
+            if (!RazorHeaders.TryFindStart(display, out _, out _))
+                display = RazorExpressions.Format(display, _csharp, options);
+
+            // A leading '}' closes a Razor block before this line is indented.
+            if (display[0] == '}') braceDepth = Math.Max(0, braceDepth - 1);
+            int lineDepth = Depth();
+
+            // Apply markup tag events in order. The line is emitted at the depth
+            // after leading closes but before its first opening tag.
+            bool opened = false;
+            foreach (var tag in TagEvents(display))
             {
-                switches.Push(new SwitchBlock(depth));
+                if (tag.Closing)
+                {
+                    PopTo(tags, tag.Name);
+                    if (!opened) lineDepth = Depth();
+                    if (tag.Incomplete)
+                    {
+                        pendingTag = new PendingTag(tag.Name, Frame: null);
+                        break;
+                    }
+                    continue;
+                }
+
+                AutoCloseParagraph(tags, tag.Name);
+                AutoCloseOptional(tags, tag.Name);
+                if (!opened) { lineDepth = Depth(); opened = true; }
+
+                if (tag.Incomplete)
+                {
+                    // Indent continuation lines until the tag's '>' is found.
+                    // The frame is removed then for void or self-closing tags.
+                    var pendingFrame = new TagFrame(tag.Name, IsOptional(tag.Name));
+                    tags.Add(pendingFrame);
+                    pendingTag = new PendingTag(tag.Name, pendingFrame);
+                    break;
+                }
+
+                if (!tag.SelfClosing && IsRawElement(tag.Name) &&
+                    !ContainsCloseTag(display, tag.Name))
+                {
+                    raw = tag.Name.ToLowerInvariant();
+                    break;
+                }
+
+                if (!tag.SelfClosing && !VoidElements.Contains(tag.Name))
+                    tags.Add(new TagFrame(tag.Name, IsOptional(tag.Name)));
+            }
+
+            output.Add(Pad(padUnit, lineDepth) + display);
+            if (display.EndsWith("{", StringComparison.Ordinal)) braceDepth++;
+
+            if ((display == "{" && pendingSwitch) ||
+                (IsSwitchDirective(display) && display.EndsWith('{')))
+            {
+                switches.Push(new SwitchBlock(Depth()));
                 pendingSwitch = false;
             }
-            else if (IsSwitchDirective(trimmed)) pendingSwitch = true;
+            else if (IsSwitchDirective(display)) pendingSwitch = true;
             else pendingSwitch = false;
             i++;
         }
@@ -196,30 +338,24 @@ public sealed class RazorFormatter : IRazorFormatter
         line.StartsWith("@switch", StringComparison.Ordinal) &&
         (line.Length == 7 || !char.IsLetterOrDigit(line[7]) && line[7] != '_');
 
-    private static bool IsCaseLabel(string line) =>
-        line.EndsWith(':') &&
-        (line.StartsWith("case ", StringComparison.Ordinal) || line == "default:");
+    private static bool IsCaseLabel(string line)
+    {
+        if (line.StartsWith("case ", StringComparison.Ordinal)) return line.Contains(':');
+        if (!line.StartsWith("default", StringComparison.Ordinal)) return false;
+        int at = "default".Length;
+        while (at < line.Length && char.IsWhiteSpace(line[at])) at++;
+        return at < line.Length && line[at] == ':';
+    }
 
     private static bool ContainsCloseTag(string line, string tag) =>
         line.Contains("</" + tag, StringComparison.OrdinalIgnoreCase);
 
-    private static readonly string[] RawElements = { "pre", "textarea", "script", "style" };
-
-    private static bool StartsRawElement(string trimmed, out string name)
+    internal static readonly HashSet<string> RawElements = new(StringComparer.OrdinalIgnoreCase)
     {
-        name = "";
-        if (!trimmed.StartsWith('<') || trimmed.Length < 2 || trimmed[1] == '/') return false;
-        foreach (var el in RawElements)
-        {
-            if (trimmed.StartsWith("<" + el, StringComparison.OrdinalIgnoreCase) &&
-                (trimmed.Length == el.Length + 1 || !char.IsLetterOrDigit(trimmed[el.Length + 1])))
-            {
-                name = el;
-                return true;
-            }
-        }
-        return false;
-    }
+        "pre", "textarea", "script", "style",
+    };
+
+    private static bool IsRawElement(string name) => RawElements.Contains(name);
 
     internal static readonly HashSet<string> VoidElements = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -233,14 +369,25 @@ public sealed class RazorFormatter : IRazorFormatter
         "feSpecularLighting", "feTile", "feTurbulence", "filter", "foreignObject",
     };
 
-    /// <summary>Counts opening minus closing markup tags on one line, ignoring C# generics and comments.</summary>
-    private static int TagDelta(string s)
+    /// <summary>Lists the markup tags on one line, ignoring C# generics/comments/expressions.</summary>
+    private static List<TagEvent> TagEvents(string s)
     {
-        int delta = 0, i = 0;
+        var events = new List<TagEvent>();
+        var expressions = RazorExpressions.FindSpans(s);
+        int span = 0;
+        int i = 0;
         while (i < s.Length)
         {
             int lt = s.IndexOf('<', i);
             if (lt < 0) break;
+
+            // '<' inside an explicit Razor expression is C#, not markup.
+            while (span < expressions.Count && expressions[span].End < lt) span++;
+            if (span < expressions.Count && lt > expressions[span].Start)
+            {
+                i = expressions[span].End + 1;
+                continue;
+            }
 
             char prev = lt > 0 ? s[lt - 1] : '\0';
             char next = lt + 1 < s.Length ? s[lt + 1] : '\0';
@@ -259,14 +406,114 @@ public sealed class RazorFormatter : IRazorFormatter
             if (!LooksLikeMarkup(name)) { i = lt + 1; continue; }
 
             int gt = FindTagEnd(s, nameStart2 + name.Length);
-            bool selfClose = gt > 0 && s[gt - 1] == '/';
-            i = gt < 0 ? s.Length : gt + 1;
+            if (gt < 0)
+            {
+                // The tag continues on the next line; everything after it belongs to the tag.
+                events.Add(new TagEvent(name, close, SelfClosing: false, Incomplete: true));
+                break;
+            }
 
-            if (close) delta--;
-            else if (!selfClose && !VoidElements.Contains(name)) delta++;
+            events.Add(new TagEvent(name, close, gt > 0 && s[gt - 1] == '/', Incomplete: false));
+            i = gt + 1;
         }
-        return delta;
+        return events;
     }
+
+    private static void PopTo(List<TagFrame> tags, string name)
+    {
+        for (int i = tags.Count - 1; i >= 0; i--)
+        {
+            if (!string.Equals(tags[i].Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            tags.RemoveRange(i, tags.Count - i);
+            return;
+        }
+    }
+
+    private static void AutoCloseOptional(List<TagFrame> tags, string name)
+    {
+        string? group = OptionalGroup(name);
+        if (group is null) return;
+        while (tags.Count > 0 && tags[^1].Optional && OptionalGroup(tags[^1].Name) == group)
+            tags.RemoveAt(tags.Count - 1);
+    }
+
+    /// <summary>Updates tag nesting without emitting anything (used after a raw close tag).</summary>
+    private static void ApplyTags(List<TagEvent> events, List<TagFrame> tags, ref string? raw)
+    {
+        for (int i = 0; i < events.Count; i++)
+        {
+            var tag = events[i];
+            if (tag.Closing)
+            {
+                PopTo(tags, tag.Name);
+                continue;
+            }
+
+            AutoCloseParagraph(tags, tag.Name);
+            AutoCloseOptional(tags, tag.Name);
+            if (tag.Incomplete) break;
+
+            if (!tag.SelfClosing && IsRawElement(tag.Name))
+            {
+                bool closedOnLine = events.Skip(i + 1).Any(e =>
+                    e.Closing && string.Equals(e.Name, tag.Name, StringComparison.OrdinalIgnoreCase));
+                if (!closedOnLine)
+                {
+                    raw = tag.Name.ToLowerInvariant();
+                    return;
+                }
+                continue;
+            }
+
+            if (!tag.SelfClosing && !VoidElements.Contains(tag.Name))
+                tags.Add(new TagFrame(tag.Name, IsOptional(tag.Name)));
+        }
+    }
+
+    /// <summary>HTML closes an open &lt;p&gt; when block-level content starts.</summary>
+    private static void AutoCloseParagraph(List<TagFrame> tags, string name)
+    {
+        if (tags.Count > 0 && tags[^1].Optional &&
+            tags[^1].Name.Equals("p", StringComparison.OrdinalIgnoreCase) &&
+            BlockElements.Contains(name))
+            tags.RemoveAt(tags.Count - 1);
+    }
+
+    private static bool IsOptional(string name) => OptionalGroup(name) is not null;
+
+    private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "address", "article", "aside", "blockquote", "caption", "colgroup", "dd", "details",
+        "dialog", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
+        "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main", "menu",
+        "nav", "ol", "p", "pre", "search", "section", "summary", "table", "tbody", "td",
+        "tfoot", "th", "thead", "tr", "ul",
+    };
+
+    private static string? OptionalGroup(string name) => name.ToLowerInvariant() switch
+    {
+        "li" => "li",
+        "p" => "p",
+        "dt" or "dd" => "definition",
+        "option" => "option",
+        "optgroup" => "optgroup",
+        "tr" => "tr",
+        "td" or "th" => "cell",
+        "thead" or "tbody" or "tfoot" => "rowgroup",
+        "colgroup" => "colgroup",
+        "rt" or "rp" => "ruby",
+        _ => null,
+    };
+
+    private sealed class TagFrame(string name, bool optional)
+    {
+        public string Name { get; } = name;
+        public bool Optional { get; } = optional;
+    }
+
+    private sealed record PendingTag(string Name, TagFrame? Frame);
+
+    private sealed record TagEvent(string Name, bool Closing, bool SelfClosing, bool Incomplete);
 
     private static int SkipToGt(string s, int from)
     {
@@ -308,7 +555,7 @@ public sealed class RazorFormatter : IRazorFormatter
         "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td", "form",
         "fieldset", "legend", "label", "input", "button", "select", "datalist",
         "optgroup", "option", "textarea", "output", "progress", "meter", "details",
-        "summary", "dialog", "template", "slot",
+        "summary", "dialog", "template", "slot", "text",
     };
 
     private static int FindTagEnd(string s, int from)

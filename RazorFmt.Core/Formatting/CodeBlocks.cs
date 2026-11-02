@@ -18,22 +18,29 @@ internal static class CodeBlocks
         var result = new List<CodeBlock>();
         var starts = LineStarts(lines);
         var text = string.Join("\n", lines);
+        var rawLines = FindRawLines(lines);
 
         for (int i = 0; i < lines.Length; i++)
         {
+            if (rawLines[i]) continue;
+
             var t = lines[i].TrimStart();
-            if (!IsCodeDirective(t)) continue;
+            bool isDirective = IsCodeDirective(t);
+            bool isRazorBlock = !isDirective && t == "@{";
+            if (!isDirective && !isRazorBlock) continue;
 
             if (!TryFindBrace(lines, starts, i, out int braceLine, out int braceCol))
             {
-                diagnostics.Add(new FormatterDiagnostic("RF010", "Could not find opening brace for @code/@functions block", i + 1));
+                if (isDirective)
+                    diagnostics.Add(new FormatterDiagnostic("RF010", "Could not find opening brace for @code/@functions block", i + 1));
                 continue;
             }
 
             int openOffset = starts[braceLine] + braceCol;
             if (!TryFindMatchingBrace(text, openOffset, out int closeOffset))
             {
-                diagnostics.Add(new FormatterDiagnostic("RF011", "Unclosed @code/@functions block", i + 1));
+                if (isDirective)
+                    diagnostics.Add(new FormatterDiagnostic("RF011", "Unclosed @code/@functions block", i + 1));
                 continue;
             }
 
@@ -44,7 +51,8 @@ internal static class CodeBlocks
                 lines[braceLine][(braceCol + 1)..].Trim().Length != 0 ||
                 lines[closeLine][(closeOffset - starts[closeLine] + 1)..].Trim().Length != 0)
             {
-                diagnostics.Add(new FormatterDiagnostic("RF013", "Inline or trailing content in @code/@functions is not supported", i + 1));
+                if (isDirective)
+                    diagnostics.Add(new FormatterDiagnostic("RF013", "Inline or trailing content in @code/@functions is not supported", i + 1));
                 continue;
             }
 
@@ -52,10 +60,22 @@ internal static class CodeBlocks
             IReadOnlyList<string> body;
             try
             {
-                body = formatter.Format(bodyText, options);
+                if (isRazorBlock)
+                {
+                    // Only pure C# bodies are formatted; mixed Razor/markup
+                    // bodies fall through to the normal line indenter.
+                    var formatted = formatter.TryFormatStatements(bodyText, options);
+                    if (formatted is null) continue;
+                    body = formatted;
+                }
+                else
+                {
+                    body = formatter.Format(bodyText, options);
+                }
             }
             catch (Exception ex)
             {
+                if (!isDirective) continue;
                 diagnostics.Add(new FormatterDiagnostic("RF012", "Roslyn failed to format @code block: " + ex.Message, i + 1));
                 continue;
             }
@@ -204,6 +224,41 @@ internal static class CodeBlocks
             i++;
         }
         return -1;
+    }
+
+    /// <summary>
+    /// Marks lines whose content sits inside a raw element (pre, textarea, script,
+    /// style). Whitespace there is significant, so no code block may be discovered
+    /// inside it.
+    /// </summary>
+    private static bool[] FindRawLines(string[] lines)
+    {
+        var raw = new bool[lines.Length];
+        string? open = null;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (open is not null)
+            {
+                raw[i] = true;
+                if (lines[i].Contains("</" + open, StringComparison.OrdinalIgnoreCase)) open = null;
+                continue;
+            }
+
+            foreach (var name in RazorFormatter.RawElements)
+            {
+                int at = lines[i].IndexOf("<" + name, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) continue;
+                int after = at + name.Length + 1;
+                if (after < lines[i].Length &&
+                    (char.IsLetterOrDigit(lines[i][after]) || lines[i][after] == '-'))
+                    continue;
+                if (lines[i].IndexOf("</" + name, at, StringComparison.OrdinalIgnoreCase) >= 0) break;
+                raw[i] = true;
+                open = name;
+                break;
+            }
+        }
+        return raw;
     }
 
     private static int[] LineStarts(string[] lines)

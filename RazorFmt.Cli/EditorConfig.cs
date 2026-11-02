@@ -7,7 +7,7 @@ namespace RazorFmt.Cli;
 // tab_width, end_of_line, and simple *, ?, ** section globs.
 internal static class EditorConfig
 {
-    public static FormatterOptions ForFile(string path)
+    public static FormatterOptions ForFile(string path, string text)
     {
         var configs = new List<string>();
         for (string? dir = Path.GetDirectoryName(Path.GetFullPath(path)); dir is not null; dir = Path.GetDirectoryName(dir))
@@ -48,7 +48,15 @@ internal static class EditorConfig
         if (values.TryGetValue("indent_size", out var sizeValue) && sizeValue == "tab")
             size = ParsePositive(values, "tab_width", 4);
         bool tabs = values.TryGetValue("indent_style", out var style) && style == "tab";
-        string newLine = values.TryGetValue("end_of_line", out var eol) && eol == "crlf" ? "\r\n" : "\n";
+        string newLine = values.TryGetValue("end_of_line", out var eol)
+            ? eol switch
+            {
+                "crlf" => "\r\n",
+                "cr" => "\r",
+                "lf" => "\n",
+                _ => SourceText.DetectNewLine(text),
+            }
+            : SourceText.DetectNewLine(text);
         return new FormatterOptions { IndentSize = size, UseTabs = tabs, NewLine = newLine };
     }
 

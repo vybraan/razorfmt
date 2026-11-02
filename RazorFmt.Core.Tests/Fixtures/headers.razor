@@ -1,0 +1,37 @@
+@page "/headers"
+
+<div>
+@if(model.IsActive&&model.Count>0){
+<p>Active</p>
+}
+else if (model.Count==0)
+{
+<text>
+<span>Empty</span>
+</text>
+}
+else
+{
+@foreach(var item in model.Items.Where(x=>x.Visible)){
+<ItemCard Title="@item.Name" OnClick="@(() => Select(item.Id))" />
+}
+}
+@for(int i=0;i<model.Count;i++)
+{
+<span>@i</span>
+}
+@switch (model.Kind)
+{
+case Kind.A:
+<span>A</span>
+break;
+default:
+<span>Other</span>
+break;
+}
+</div>
+
+@code {
+private DemoModel model=new();
+private void Select(int id){model.Selected=id;}
+}
