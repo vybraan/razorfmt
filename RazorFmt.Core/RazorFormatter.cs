@@ -191,6 +191,15 @@ public sealed class RazorFormatter : IRazorFormatter
                 continue;
             }
 
+            // Razor explicit text: everything after '@:' is literal output, so
+            // '<' and '}' on the line must not change the structure.
+            if (trimmed.StartsWith("@:", StringComparison.Ordinal))
+            {
+                output.Add(Pad(padUnit, Depth()) + trimmed);
+                i++;
+                continue;
+            }
+
             // A control-flow header whose '(...)' spans lines. Join it when the
             // formatted result stays readable; otherwise keep the line breaks and
             // indent the continuation lines one level deeper.

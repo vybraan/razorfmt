@@ -503,6 +503,33 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void TreatsRazorLineTransitionAsLiteralText()
+    {
+        const string input = "<div>\n@:hello <div>\n<p>after</p>\n</div>\n";
+        const string expected = "<div>\n    @:hello <div>\n    <p>after</p>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void RazorLineTransitionDoesNotCloseABlock()
+    {
+        const string input = "@if (ok)\n{\n@:}\n<p>x</p>\n}\n";
+        const string expected = "@if (ok)\n{\n    @:}\n    <p>x</p>\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void ExpandsInlinePureCSharpRazorBlock()
+    {
+        const string input = "<div>\n@{ var s = \"<div>\"; }\n<p>after</p>\n</div>\n";
+        const string expected = "<div>\n    @{\n        var s = \"<div>\";\n    }\n    <p>after</p>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void DoesNotTreatCodePrefixedIdentifierAsBlock()
     {
         // "@codeSample" must not be mistaken for "@code".
