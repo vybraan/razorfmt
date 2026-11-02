@@ -1,0 +1,12 @@
+<div>
+<p>@(
+  new
+  {
+      A = 1
+  }
+)</p>
+<p>Total: @(
+  items.Select(x => x.Name == "<b>").Count()
+)</p>
+<span>after</span>
+</div>

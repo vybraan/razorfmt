@@ -250,7 +250,7 @@ internal static class CodeBlocks
     /// style). Whitespace there is significant, so no code block may be discovered
     /// inside it.
     /// </summary>
-    private static bool[] FindRawLines(string[] lines)
+    internal static bool[] FindRawLines(string[] lines)
     {
         var raw = new bool[lines.Length];
         string? open = null;
@@ -280,7 +280,7 @@ internal static class CodeBlocks
         return raw;
     }
 
-    private static int[] LineStarts(string[] lines)
+    internal static int[] LineStarts(string[] lines)
     {
         var starts = new int[lines.Length];
         int offset = 0;
@@ -292,7 +292,7 @@ internal static class CodeBlocks
         return starts;
     }
 
-    private static int LineOfOffset(int[] starts, int offset)
+    internal static int LineOfOffset(int[] starts, int offset)
     {
         int lo = 0, hi = starts.Length - 1;
         while (lo < hi)

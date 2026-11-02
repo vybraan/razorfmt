@@ -11,13 +11,18 @@ internal static class StructureCheck
         "thead", "tbody", "tfoot", "colgroup", "rt", "rp"
     };
 
-    public static void Check(string[] lines, IReadOnlyList<CodeBlock> blocks, List<FormatterDiagnostic> errors)
+    public static void Check(
+        string[] lines,
+        IReadOnlyList<CodeBlock> blocks,
+        IReadOnlyList<RazorExpressions.ExpressionSpan> spans,
+        List<FormatterDiagnostic> errors)
     {
         var tags = new Stack<(string Name, int Line)>();
         var braces = new Stack<int>();
         var skipped = new bool[lines.Length];
         foreach (var block in blocks)
             for (int i = block.OpenLine; i <= block.CloseLine; i++) skipped[i] = true;
+        var lineSpans = RazorExpressions.MapToLines(lines.Length, spans);
 
         bool razorComment = false, htmlComment = false;
         string? raw = null;
@@ -53,6 +58,19 @@ internal static class StructureCheck
                 if (text.Contains("</" + raw, StringComparison.OrdinalIgnoreCase))
                     raw = null;
                 else continue;
+            }
+
+            // Lines between the ends of a multiline @( ... ) expression are C#,
+            // not Razor. Only the markup before '@(' and after ')' is scanned.
+            var expression = lineSpans[line];
+            if (pending is null && expression is not null)
+            {
+                if (line > expression.StartLine && line < expression.EndLine) continue;
+                string rawLine = lines[line];
+                if (line == expression.StartLine)
+                    text = rawLine[..Math.Min(expression.StartColumn, rawLine.Length)].Trim();
+                else
+                    text = rawLine[Math.Min(expression.EndColumn + 1, rawLine.Length)..].Trim();
             }
 
             // A control-flow header whose '(...)' spans lines is one logical line:

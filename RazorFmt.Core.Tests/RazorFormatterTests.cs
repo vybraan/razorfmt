@@ -301,6 +301,54 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void PreservesMultilineExpressionBodyAndResumesMarkup()
+    {
+        const string input =
+            "<div>\n" +
+            "<p>@(\n" +
+            "  new\n" +
+            "  {\n" +
+            "      A = 1\n" +
+            "  }\n" +
+            ")</p>\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <p>@(\n" +
+            "      new\n" +
+            "      {\n" +
+            "          A = 1\n" +
+            "      }\n" +
+            "    )</p>\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void DoesNotTreatMarkupInsideMultilineExpressionAsTags()
+    {
+        const string input =
+            "<div>\n" +
+            "<p>Total: @(\n" +
+            "  items.Select(x => x.Name == \"<b>\").Count()\n" +
+            ")</p>\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <p>Total: @(\n" +
+            "      items.Select(x => x.Name == \"<b>\").Count()\n" +
+            "    )</p>\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void IgnoresMarkupInsideRazorExpressionStrings()
     {
         const string input = "<div>\n<p>@(\"<div>\")</p>\n<span>after</span>\n</div>\n";

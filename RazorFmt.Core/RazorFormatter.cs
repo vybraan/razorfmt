@@ -33,14 +33,15 @@ public sealed class RazorFormatter : IRazorFormatter
             var blocks = options.FormatCSharp
                 ? CodeBlocks.Find(lines, _csharp, options, diagnostics)
                 : new List<CodeBlock>();
+            var spans = RazorExpressions.FindMultilineSpans(lines, blocks);
             if (diagnostics.Count == 0)
-                StructureCheck.Check(lines, blocks, diagnostics);
+                StructureCheck.Check(lines, blocks, spans, diagnostics);
             if (diagnostics.Count != 0)
                 return new FormattingResult(source, diagnostics, false);
             var blockByOpen = new Dictionary<int, CodeBlock>();
             foreach (var b in blocks) blockByOpen[b.OpenLine] = b;
 
-            var output = Indent(lines, blockByOpen, options);
+            var output = Indent(lines, blockByOpen, spans, options);
             TrimTrailingBlanks(output);
 
             return new FormattingResult(string.Join(options.NewLine, output), diagnostics, true);
@@ -63,10 +64,12 @@ public sealed class RazorFormatter : IRazorFormatter
     private List<string> Indent(
         string[] lines,
         Dictionary<int, CodeBlock> blocks,
+        IReadOnlyList<RazorExpressions.ExpressionSpan> spans,
         FormatterOptions options)
     {
         var padUnit = options.UseTabs ? "\t" : new string(' ', Math.Max(1, options.IndentSize));
         var output = new List<string>(lines.Length);
+        var lineSpans = RazorExpressions.MapToLines(lines.Length, spans);
         var tags = new List<TagFrame>();
         PendingTag? pendingTag = null;
         int braceDepth = 0, caseDepth = 0;
@@ -179,6 +182,41 @@ public sealed class RazorFormatter : IRazorFormatter
                 output.Add(Pad(padUnit, Depth()) + trimmed);
                 if (!trimmed.Contains("-->")) inHtmlComment = true;
                 i++;
+                continue;
+            }
+
+            // A multiline @( ... ) expression is C# the line scanner cannot
+            // interpret. Emit the line that opens it, keep the expression lines
+            // as written (shifted with the opening line), then resume markup.
+            var expression = lineSpans[i];
+            if (expression is not null && i == expression.StartLine)
+            {
+                int expressionDepth = Depth();
+                string original = lines[i];
+                string newIndent = Pad(padUnit, expressionDepth);
+                output.Add(newIndent + trimmed);
+
+                // Markup before '@(' still opens or closes tags.
+                string prefix = original[..Math.Min(expression.StartColumn, original.Length)];
+                ApplyTags(TagEvents(prefix), tags, ref raw);
+
+                string originalIndent = LeadingWhitespace(original);
+                for (int l = i + 1; l <= expression.EndLine; l++)
+                {
+                    string line = lines[l];
+                    output.Add(line.Length == 0
+                        ? ""
+                        : line.StartsWith(originalIndent, StringComparison.Ordinal)
+                            ? newIndent + line[originalIndent.Length..]
+                            : line);
+                }
+
+                // Markup after the closing ')' still affects nesting.
+                string endLine = lines[expression.EndLine];
+                string suffix = endLine[Math.Min(expression.EndColumn + 1, endLine.Length)..];
+                ApplyTags(TagEvents(suffix), tags, ref raw);
+
+                i = expression.EndLine + 1;
                 continue;
             }
 
@@ -337,6 +375,13 @@ public sealed class RazorFormatter : IRazorFormatter
     }
 
     private static string Pad(string unit, int depth) => depth <= 0 ? "" : string.Concat(Enumerable.Repeat(unit, depth));
+
+    private static string LeadingWhitespace(string line)
+    {
+        int n = 0;
+        while (n < line.Length && line[n] is ' ' or '\t') n++;
+        return line[..n];
+    }
 
     private sealed class SwitchBlock(int bodyDepth)
     {

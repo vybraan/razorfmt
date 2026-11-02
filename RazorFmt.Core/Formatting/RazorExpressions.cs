@@ -10,6 +10,112 @@ namespace RazorFmt.Core.Formatting;
 internal static class RazorExpressions
 {
     /// <summary>
+    /// A multi-line <c>@( ... )</c> expression. Columns are 0-based offsets in
+    /// their line; <see cref="StartColumn"/> points at the <c>@</c> and
+    /// <see cref="EndColumn"/> at the closing <c>)</c>.
+    /// </summary>
+    internal sealed record ExpressionSpan(int StartLine, int StartColumn, int EndLine, int EndColumn);
+
+    /// <summary>
+    /// Finds expressions whose closing <c>)</c> is on a later line. Their body
+    /// is C# the line scanner cannot interpret, so callers treat the lines as
+    /// opaque. Expressions inside code blocks, comments, raw elements, or an
+    /// unfinished tag are skipped.
+    /// </summary>
+    internal static List<ExpressionSpan> FindMultilineSpans(string[] lines, IReadOnlyList<CodeBlock> blocks)
+    {
+        var spans = new List<ExpressionSpan>();
+        var text = string.Join("\n", lines);
+        if (!text.Contains("@(", StringComparison.Ordinal)) return spans;
+
+        var starts = CodeBlocks.LineStarts(lines);
+        var skip = CommentLines(lines);
+        var raw = CodeBlocks.FindRawLines(lines);
+        foreach (var block in blocks)
+            for (int i = block.OpenLine; i <= block.CloseLine && i < skip.Length; i++) skip[i] = true;
+
+        int pos = 0;
+        while (true)
+        {
+            int at = text.IndexOf("@(", pos, StringComparison.Ordinal);
+            if (at < 0) break;
+
+            // "@@(" is Razor's escaped literal '@', not an expression.
+            if (at > 0 && text[at - 1] == '@') { pos = at + 2; continue; }
+
+            int startLine = CodeBlocks.LineOfOffset(starts, at);
+            if (skip[startLine] || raw[startLine]) { pos = at + 2; continue; }
+
+            int close = CSharpBlockFormatter.FindMatchingParen(text, at + 1);
+            if (close < 0) break;
+
+            int endLine = CodeBlocks.LineOfOffset(starts, close);
+            int startColumn = at - starts[startLine];
+            if (endLine > startLine && !StartsInsideTag(lines[startLine][..startColumn]))
+                spans.Add(new ExpressionSpan(startLine, startColumn, endLine, close - starts[endLine]));
+            pos = close + 1;
+        }
+        return spans;
+    }
+
+    /// <summary>Maps every line in a span to that span for quick lookup.</summary>
+    internal static ExpressionSpan?[] MapToLines(int lineCount, IReadOnlyList<ExpressionSpan> spans)
+    {
+        var map = new ExpressionSpan?[lineCount];
+        foreach (var span in spans)
+            for (int i = span.StartLine; i <= span.EndLine && i < lineCount; i++) map[i] = span;
+        return map;
+    }
+
+    /// <summary>
+    /// Marks lines that contain or continue a Razor or HTML comment. A line
+    /// where a comment merely starts is marked too, which only makes detection
+    /// more conservative.
+    /// </summary>
+    private static bool[] CommentLines(string[] lines)
+    {
+        var skip = new bool[lines.Length];
+        bool razor = false, html = false;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (razor)
+            {
+                skip[i] = true;
+                if (line.Contains("*@", StringComparison.Ordinal)) razor = false;
+                continue;
+            }
+            if (html)
+            {
+                skip[i] = true;
+                if (line.Contains("-->", StringComparison.Ordinal)) html = false;
+                continue;
+            }
+
+            int r = line.IndexOf("@*", StringComparison.Ordinal);
+            int h = line.IndexOf("<!--", StringComparison.Ordinal);
+            if (r >= 0 && (h < 0 || r < h))
+            {
+                skip[i] = true;
+                if (line.IndexOf("*@", r + 2, StringComparison.Ordinal) < 0) razor = true;
+            }
+            else if (h >= 0)
+            {
+                skip[i] = true;
+                if (line.IndexOf("-->", h + 4, StringComparison.Ordinal) < 0) html = true;
+            }
+        }
+        return skip;
+    }
+
+    // A '<' left open at the end of the prefix means the expression starts
+    // inside an attribute value, where the tag boundary is also unresolved.
+    private static bool StartsInsideTag(string prefix)
+    {
+        int lt = prefix.LastIndexOf('<');
+        return lt >= 0 && lt > prefix.LastIndexOf('>');
+    }
+    /// <summary>
     /// Finds same-line <c>@( ... )</c> spans, ignoring escaped <c>@@(</c>.
     /// The span covers the <c>@</c> through the closing <c>)</c>.
     /// </summary>
