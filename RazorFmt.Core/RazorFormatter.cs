@@ -441,11 +441,25 @@ public sealed class RazorFormatter : IRazorFormatter
         var events = new List<TagEvent>();
         var expressions = RazorExpressions.FindSpans(s);
         int span = 0;
+        bool inString = false;
         int i = 0;
         while (i < s.Length)
         {
-            int lt = s.IndexOf('<', i);
-            if (lt < 0) break;
+            char c = s[i];
+
+            // A '<' inside a quoted string is text, not markup. This covers
+            // C# strings in Razor expressions and quoted attribute values.
+            if (inString)
+            {
+                if (c == '\\') { i += 2; continue; }
+                if (c == '"') inString = false;
+                i++;
+                continue;
+            }
+            if (c == '"') { inString = true; i++; continue; }
+            if (c != '<') { i++; continue; }
+
+            int lt = i;
 
             // '<' inside an explicit Razor expression is C#, not markup.
             while (span < expressions.Count && expressions[span].End < lt) span++;
@@ -459,17 +473,22 @@ public sealed class RazorFormatter : IRazorFormatter
             char next = lt + 1 < s.Length ? s[lt + 1] : '\0';
             bool close = next == '/';
 
-            // A '<' glued to an identifier is a C# generic (List<Item>), not a tag -
-            // but a closing tag right after text (hello</p>) is always a tag.
-            bool nameStart = close || lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
-            if (!nameStart) { i = lt + 1; continue; }
-
             if (next is '!' or '?') { i = SkipToGt(s, lt); continue; }
 
             int nameStart2 = close ? lt + 2 : lt + 1;
             string name = ReadName(s, nameStart2);
             if (name.Length == 0) { i = lt + 1; continue; }
             if (!LooksLikeMarkup(name)) { i = lt + 1; continue; }
+
+            // A '<' glued to text is a C# generic (List<Item>) unless the same
+            // line also closes it (hello<span>x</span>).
+            bool nameStart = close || lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
+            if (!nameStart &&
+                s.IndexOf("</" + name, nameStart2 + name.Length, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                i = lt + 1;
+                continue;
+            }
 
             int gt = FindTagEnd(s, nameStart2 + name.Length);
             if (gt < 0)

@@ -123,11 +123,26 @@ internal static class StructureCheck
             pending = null;
             var expressions = RazorExpressions.FindSpans(markup);
             int span = 0;
+            bool inString = false;
             int pos = 0;
             while (pos < markup.Length)
             {
-                int lt = markup.IndexOf('<', pos);
-                if (lt < 0) break;
+                char c = markup[pos];
+
+                // '<' inside a quoted string is text, not markup. This covers
+                // C# strings in Razor expressions and quoted attribute values.
+                if (c == '\n') { inString = false; pos++; continue; }
+                if (inString)
+                {
+                    if (c == '\\') { pos += 2; continue; }
+                    if (c == '"') inString = false;
+                    pos++;
+                    continue;
+                }
+                if (c == '"') { inString = true; pos++; continue; }
+                if (c != '<') { pos++; continue; }
+
+                int lt = pos;
 
                 // '<' inside an explicit Razor expression is C#, not markup.
                 while (span < expressions.Count && expressions[span].End < lt) span++;
@@ -146,11 +161,6 @@ internal static class StructureCheck
                 }
                 int nameAt = lt + 1;
                 bool closing = nameAt < markup.Length && markup[nameAt] == '/';
-                // Match the indenter: '<' glued to text is a C# generic, not a
-                // tag. A closing tag after text is still a tag.
-                char prev = lt > 0 ? markup[lt - 1] : '\0';
-                bool openingStart = lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
-                if (!closing && !openingStart) { pos = lt + 1; continue; }
                 if (closing) nameAt++;
                 if (nameAt >= markup.Length || !char.IsLetter(markup[nameAt]))
                 {
@@ -160,6 +170,18 @@ internal static class StructureCheck
                 int endName = nameAt;
                 while (endName < markup.Length && (char.IsLetterOrDigit(markup[endName]) || markup[endName] is '.' or '_' or '-' or ':')) endName++;
                 string name = markup[nameAt..endName];
+
+                // A '<' glued to text is a C# generic (List<Item>) unless the
+                // same line also closes it (hello<span>x</span>).
+                char prev = lt > 0 ? markup[lt - 1] : '\0';
+                bool openingStart = lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
+                if (!closing && !openingStart &&
+                    markup.IndexOf("</" + name, endName, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    pos = lt + 1;
+                    continue;
+                }
+
                 int gt = TagEnd(markup, endName);
                 if (gt < 0)
                 {

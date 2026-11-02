@@ -413,6 +413,33 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void IgnoresMarkupInsideImplicitExpressionStrings()
+    {
+        const string input = "<div>\n<p>@Foo(\"<div>\")</p>\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    <p>@Foo(\"<div>\")</p>\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void IgnoresMarkupStringInImplicitExpressionAtLineStart()
+    {
+        const string input = "<div>\n@Foo(\"<span>\")\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    @Foo(\"<span>\")\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void KeepsInlineTagsGluedToText()
+    {
+        const string input = "<div>\n<p>a<b>bold</b>c</p>\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    <p>a<b>bold</b>c</p>\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void IgnoresMarkupInExpressionAtStartOfLine()
     {
         const string input = "@(\"<div>\")\n<p>after</p>\n";
