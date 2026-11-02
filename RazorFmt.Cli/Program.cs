@@ -1,3 +1,4 @@
+using System.Text;
 using RazorFmt.Cli;
 using RazorFmt.Core;
 
@@ -80,12 +81,39 @@ FormatterOptions Options(FormatterOptions basis) => basis with
 
 if (paths.Count == 0)
 {
-    var input = Console.In.ReadToEnd();
-    var result = formatter.Format(input, Options(new FormatterOptions()));
+    // Console.In applies the console code page on Windows, which corrupts
+    // non-ASCII bytes. Read the raw stream and decode it ourselves so stdin
+    // keeps its BOM, encoding, and line endings like a file does.
+    byte[] input;
+    using (var stdin = Console.OpenStandardInput())
+    using (var buffer = new MemoryStream())
+    {
+        stdin.CopyTo(buffer);
+        input = buffer.ToArray();
+    }
+
+    DecodedFile decoded;
+    try
+    {
+        decoded = SourceText.Decode(input);
+    }
+    catch (DecoderFallbackException)
+    {
+        Console.Error.WriteLine("razorfmt: stdin: not valid UTF-8/UTF-16 text; refusing to rewrite");
+        return 3;
+    }
+    catch (InvalidDataException ex)
+    {
+        Console.Error.WriteLine($"razorfmt: stdin: {ex.Message}");
+        return 3;
+    }
+
+    var result = formatter.Format(decoded.Text, Options(new FormatterOptions { NewLine = SourceText.DetectNewLine(decoded.Text) }));
     ReportDiagnostics(result);
     if (!result.Success) return 3;
-    if (check) return result.FormattedText == input ? 0 : 1;
-    Console.Out.Write(result.FormattedText);
+    if (check) return result.FormattedText == decoded.Text ? 0 : 1;
+    using var stdout = Console.OpenStandardOutput();
+    stdout.Write(SourceText.Encode(result.FormattedText, decoded));
     return 0;
 }
 
@@ -104,15 +132,33 @@ foreach (var path in paths)
                 exit = Math.Max(exit, 2);
                 continue;
             }
-            var original = File.ReadAllText(file);
-            var result = formatter.Format(original, Options(EditorConfig.ForFile(file)));
+            DecodedFile decoded;
+            try
+            {
+                decoded = SourceText.Decode(File.ReadAllBytes(file));
+            }
+            catch (DecoderFallbackException)
+            {
+                Console.Error.WriteLine($"razorfmt: {file}: not valid UTF-8/UTF-16 text; refusing to rewrite");
+                exit = Math.Max(exit, 3);
+                continue;
+            }
+            catch (InvalidDataException ex)
+            {
+                Console.Error.WriteLine($"razorfmt: {file}: {ex.Message}");
+                exit = Math.Max(exit, 3);
+                continue;
+            }
+
+            var original = decoded.Text;
+            var result = formatter.Format(original, Options(EditorConfig.ForFile(file, original)));
             ReportDiagnostics(result, file);
             if (!result.Success) { exit = 3; continue; }
 
             bool changed = !string.Equals(original, result.FormattedText, StringComparison.Ordinal);
             if (write)
             {
-                if (changed) File.WriteAllText(file, result.FormattedText);
+                if (changed) File.WriteAllBytes(file, SourceText.Encode(result.FormattedText, decoded));
                 Console.WriteLine(changed ? $"formatted {file}" : $"unchanged {file}");
             }
             else if (check)

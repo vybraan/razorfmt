@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace RazorFmt.Core.Tests;
 
@@ -75,6 +76,63 @@ public class CliIntegrationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Fact]
+    public void WritePreservesBomAndTheFilesLineEndings()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string crlf = "<div>\r\n<p>@(a+b)</p>\r\n</div>\r\n";
+            byte[] source = [0xEF, 0xBB, 0xBF, .. new UTF8Encoding(false).GetBytes(crlf)];
+            string file = Path.Combine(root, "Page.razor");
+            File.WriteAllBytes(file, source);
+
+            var run = Run("--write", file);
+            Assert.Equal(0, run.ExitCode);
+
+            byte[] bytes = File.ReadAllBytes(file);
+            Assert.Equal(source[..3], bytes[..3]);
+            Assert.Equal(
+                "<div>\r\n    <p>@(a + b)</p>\r\n</div>\r\n",
+                new UTF8Encoding(false).GetString(bytes[3..]));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void InvalidTextIsNotRewritten()
+    {
+        string root = NewDirectory();
+        try
+        {
+            byte[] source = [0xC3, 0x28, 0x0A];
+            string file = Path.Combine(root, "Broken.razor");
+            File.WriteAllBytes(file, source);
+
+            var run = Run("--write", file);
+            Assert.Equal(3, run.ExitCode);
+            Assert.Equal(source, File.ReadAllBytes(file));
+            Assert.Contains("UTF-8", run.Stderr);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void StdinPreservesBomAndCrlf()
+    {
+        const string crlf = "<div>\r\n<p>@(a+b)</p>\r\n</div>\r\n";
+        byte[] source = [0xEF, 0xBB, 0xBF, .. new UTF8Encoding(false).GetBytes(crlf)];
+
+        var run = RunRaw(source);
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(source[..3], run.Stdout[..3]);
+        Assert.Equal(
+            "<div>\r\n    <p>@(a + b)</p>\r\n</div>\r\n",
+            new UTF8Encoding(false).GetString(run.Stdout[3..]));
+
+        Assert.Equal(1, RunRaw(source, "--check").ExitCode);
+    }
+
     private static string NewDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "razorfmt-cli-" + Guid.NewGuid().ToString("N"));
@@ -95,6 +153,31 @@ public class CliIntegrationTests
 
     private static (int ExitCode, string Stdout, string Stderr) RunWithInput(string? input, params string[] arguments)
     {
+        var start = Start(arguments);
+        using var process = Process.Start(start)!;
+        if (input is not null) process.StandardInput.Write(input);
+        process.StandardInput.Close();
+        string stdout = process.StandardOutput.ReadToEnd();
+        string stderr = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(30_000), "CLI did not exit within 30 seconds");
+        return (process.ExitCode, stdout, stderr);
+    }
+
+    private static (int ExitCode, byte[] Stdout, string Stderr) RunRaw(byte[] input, params string[] arguments)
+    {
+        var start = Start(arguments);
+        using var process = Process.Start(start)!;
+        process.StandardInput.BaseStream.Write(input);
+        process.StandardInput.Close();
+        using var stdout = new MemoryStream();
+        process.StandardOutput.BaseStream.CopyTo(stdout);
+        string stderr = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(30_000), "CLI did not exit within 30 seconds");
+        return (process.ExitCode, stdout.ToArray(), stderr);
+    }
+
+    private static ProcessStartInfo Start(string[] arguments)
+    {
         // ProjectReference builds the CLI alongside this test assembly. Run the
         // executable from its own output folder so its runtimeconfig is present.
         string configuration = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!.Name;
@@ -111,12 +194,6 @@ public class CliIntegrationTests
         };
         start.ArgumentList.Add(cli);
         foreach (string arg in arguments) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start)!;
-        if (input is not null) process.StandardInput.Write(input);
-        process.StandardInput.Close();
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        Assert.True(process.WaitForExit(30_000), "CLI did not exit within 30 seconds");
-        return (process.ExitCode, stdout, stderr);
+        return start;
     }
 }

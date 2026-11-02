@@ -29,7 +29,7 @@ public class CliOptionsTests
         fixture.Write("Pages/.editorconfig", "[**/*.razor]\nindent_size = 3\n");
         var nested = fixture.Write("Pages/Sub/View.razor", "<p>x</p>");
 
-        var options = EditorConfig.ForFile(nested);
+        var options = EditorConfig.ForFile(nested, "<p>x</p>");
         Assert.Equal(3, options.IndentSize);
         Assert.False(options.UseTabs);
         Assert.Equal("\r\n", options.NewLine);
@@ -41,9 +41,30 @@ public class CliOptionsTests
         using var fixture = new TempTree();
         fixture.Write(".editorconfig", "root=true\n[*.cs]\nindent_size=8\n[*.razor]\nindent_style=tab\ntab_width=2\nindent_size=tab\n");
         var path = fixture.Write("Page.razor", "<p>x</p>");
-        var options = EditorConfig.ForFile(path);
+        var options = EditorConfig.ForFile(path, "<p>x</p>");
         Assert.Equal(2, options.IndentSize);
         Assert.True(options.UseTabs);
+    }
+
+    [Fact]
+    public void EditorConfigKeepsTheFilesLineEndingsWhenEndOfLineIsUnset()
+    {
+        using var fixture = new TempTree();
+        var crlf = fixture.Write("Crlf.razor", "<p>x</p>\r\n");
+        var lf = fixture.Write("Lf.razor", "<p>x</p>\n");
+
+        Assert.Equal("\r\n", EditorConfig.ForFile(crlf, File.ReadAllText(crlf)).NewLine);
+        Assert.Equal("\n", EditorConfig.ForFile(lf, File.ReadAllText(lf)).NewLine);
+    }
+
+    [Fact]
+    public void EditorConfigEndOfLineOverridesTheFile()
+    {
+        using var fixture = new TempTree();
+        fixture.Write(".editorconfig", "root = true\n[*.razor]\nend_of_line = lf\n");
+        var path = fixture.Write("Page.razor", "<p>x</p>\r\n");
+
+        Assert.Equal("\n", EditorConfig.ForFile(path, File.ReadAllText(path)).NewLine);
     }
 
     private sealed class TempTree : IDisposable
