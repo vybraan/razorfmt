@@ -1,0 +1,19 @@
+@model MyApp.Models.LoginViewModel
+@{
+ViewData["Title"] = "Login";
+Layout = "_Layout";
+}
+
+<h1>@ViewData["Title"]</h1>
+
+<form asp-action="Login" method="post">
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+<label asp-for="Email"></label>
+<input asp-for="Email" class="form-control" />
+<span asp-validation-for="Email" class="text-danger"></span>
+<button type="submit">Log in</button>
+</form>
+
+@section Scripts {
+<partial name="_ValidationScriptsPartial" />
+}

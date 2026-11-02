@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <None Include="Fixtures\*.razor" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\*.cshtml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

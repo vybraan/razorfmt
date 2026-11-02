@@ -11,14 +11,17 @@ public class CliOptionsTests
         fixture.Write("Pages/Index.razor", "<p>x</p>");
         fixture.Write("Pages/Index.g.razor", "generated");
         fixture.Write("Pages/Index.generated.razor", "generated");
-        fixture.Write("Pages/Index.cshtml", "out of scope");
+        fixture.Write("Pages/Index.cshtml", "<p>y</p>");
+        fixture.Write("Pages/Index.g.cshtml", "generated");
+        fixture.Write("Pages/Index.generated.cshtml", "generated");
         fixture.Write("obj/Generated.razor", "generated");
         fixture.Write("bin/Generated.razor", "generated");
         fixture.Write("node_modules/Generated.razor", "generated");
 
         var files = ProjectFiles.Discover(fixture.Root).ToList();
-        Assert.Single(files);
-        Assert.Equal("Index.razor", Path.GetFileName(files[0]));
+        Assert.Equal(2, files.Count);
+        Assert.Contains(files, f => Path.GetFileName(f) == "Index.razor");
+        Assert.Contains(files, f => Path.GetFileName(f) == "Index.cshtml");
     }
 
     [Fact]

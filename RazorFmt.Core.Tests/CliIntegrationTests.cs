@@ -61,17 +61,17 @@ public class CliIntegrationTests
     }
 
     [Fact]
-    public void ExplicitCshtmlFileIsRejectedWithoutChanges()
+    public void FormatsCshtmlFile()
     {
         string root = NewDirectory();
         try
         {
-            const string source = "<div>\n<p>Never format this</p>\n</div>\n";
+            const string source = "<div>\n<p>@Model.Name</p>\n</div>\n";
+            const string expected = "<div>\n    <p>@Model.Name</p>\n</div>\n";
             string file = Write(root, "Index.cshtml", source);
             var result = Run("--write", file);
-            Assert.Equal(2, result.ExitCode);
-            Assert.Contains("only .razor files", result.Stderr);
-            Assert.Equal(source, File.ReadAllText(file));
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(expected, File.ReadAllText(file));
         }
         finally { Directory.Delete(root, recursive: true); }
     }

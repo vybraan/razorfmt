@@ -8,7 +8,7 @@ RazorFmt - a standalone Razor / Blazor formatter
 
 Usage: razorfmt [options] [file-or-directory ...]
   With no path, reads from stdin and writes to stdout.
-  Directories are scanned recursively for .razor files (requires --write or --check).
+  Directories are scanned recursively for .razor and .cshtml files (requires --write or --check).
 
 Options:
   -w, --write            Rewrite changed files in place.
@@ -126,9 +126,9 @@ foreach (var path in paths)
         foreach (var file in ProjectFiles.Discover(path))
         {
             if (!seen.Add(Path.GetFullPath(file))) continue;
-            if (!Path.GetExtension(file).Equals(".razor", StringComparison.OrdinalIgnoreCase))
+            if (!ProjectFiles.IsRazorFile(file))
             {
-                Console.Error.WriteLine($"razorfmt: only .razor files are supported: {file}");
+                Console.Error.WriteLine($"razorfmt: only .razor and .cshtml files are supported: {file}");
                 exit = Math.Max(exit, 2);
                 continue;
             }

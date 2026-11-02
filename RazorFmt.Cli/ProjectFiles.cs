@@ -7,6 +7,25 @@ internal static class ProjectFiles
         ".git", ".vs", ".idea", "bin", "obj", "node_modules"
     };
 
+    private static readonly string[] GeneratedSuffixes =
+    {
+        ".g.razor", ".generated.razor", ".g.cshtml", ".generated.cshtml",
+    };
+
+    public static bool IsRazorFile(string path)
+    {
+        string name = Path.GetFileName(path);
+        if (!name.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) &&
+            !name.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        foreach (var suffix in GeneratedSuffixes)
+            if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+        return true;
+    }
+
     public static IEnumerable<string> Discover(string path)
     {
         if (File.Exists(path))
@@ -30,10 +49,7 @@ internal static class ProjectFiles
             }
             foreach (var file in Directory.EnumerateFiles(dir).Order(StringComparer.Ordinal))
             {
-                string name = Path.GetFileName(file);
-                if (name.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) &&
-                    !name.EndsWith(".g.razor", StringComparison.OrdinalIgnoreCase) &&
-                    !name.EndsWith(".generated.razor", StringComparison.OrdinalIgnoreCase) &&
+                if (IsRazorFile(file) &&
                     !File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
                     yield return file;
             }

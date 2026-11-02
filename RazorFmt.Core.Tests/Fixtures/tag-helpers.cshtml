@@ -1,0 +1,16 @@
+@using MyApp.Models
+@inject IUserService Users
+
+<environment include="Development">
+<link rel="stylesheet" href="~/css/site.css" />
+</environment>
+
+<div>
+@Html.Raw("<span>raw</span>")
+<p>@Url.Action("Index", "Home")</p>
+<select asp-for="Id" asp-items="Model.Items"></select>
+@if (Users.IsSignedIn)
+{
+<span>Welcome</span>
+}
+</div>

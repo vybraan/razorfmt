@@ -49,7 +49,10 @@ public class SafetyTests
     public void FixtureCorpusIsIdempotentAndPreservesNonWhitespace()
     {
         string fixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-        var files = Directory.GetFiles(fixtureDir, "*.razor");
+        var files = Directory.GetFiles(fixtureDir, "*.razor")
+            .Concat(Directory.GetFiles(fixtureDir, "*.cshtml"))
+            .Order()
+            .ToArray();
         Assert.NotEmpty(files);
         foreach (var path in files)
         {
