@@ -4,6 +4,7 @@ namespace RazorFmt.Core.Formatting;
 // This is NOT a Razor parser: it deliberately ignores embedded C# and text-only lines.
 internal static class StructureCheck
 {
+    // Keep in sync with RazorFormatter.OptionalGroup.
     private static readonly HashSet<string> OptionalEndTags = new(StringComparer.OrdinalIgnoreCase)
     {
         "li", "p", "dt", "dd", "option", "optgroup", "tr", "td", "th",
@@ -54,18 +55,42 @@ internal static class StructureCheck
                 else continue;
             }
 
-            if (pending is null)
+            // A control-flow header whose '(...)' spans lines is one logical line:
+            // its trailing brace (if any) still opens a Razor block.
+            if (pending is null &&
+                RazorHeaders.TryFindStart(text, out _, out int headerOpen) &&
+                CSharpBlockFormatter.FindMatchingParen(text, headerOpen) < 0)
             {
-                // Track only standalone Razor control-flow braces. Inline C# and
-                // attribute expressions need a real Razor parser to validate.
-                if (text == "}" || text.StartsWith("} else", StringComparison.Ordinal))
+                if (text.StartsWith("} else", StringComparison.Ordinal))
                 {
                     if (braces.Count == 0)
                         errors.Add(new FormatterDiagnostic("RF022", "Unmatched closing brace", line + 1));
                     else braces.Pop();
                 }
-                if (text == "{" || (text.StartsWith('@') && text.EndsWith('{')) ||
-                    text.StartsWith("} else", StringComparison.Ordinal) && text.EndsWith('{'))
+
+                int end = RazorHeaders.FindSpanEnd(lines, line, headerOpen, out _);
+                if (end < 0)
+                {
+                    errors.Add(new FormatterDiagnostic("RF026", "Unterminated Razor header", line + 1));
+                    break;
+                }
+
+                if (lines[end].TrimEnd().EndsWith('{')) braces.Push(end + 1);
+                line = end;
+                continue;
+            }
+
+            if (pending is null)
+            {
+                // Track only standalone Razor control-flow braces. Inline C# and
+                // attribute expressions need a real Razor parser to validate.
+                if (IsClosingBraceLine(text))
+                {
+                    if (braces.Count == 0)
+                        errors.Add(new FormatterDiagnostic("RF022", "Unmatched closing brace", line + 1));
+                    else braces.Pop();
+                }
+                if (OpensRazorBrace(text))
                     braces.Push(line + 1);
             }
 
@@ -75,11 +100,22 @@ internal static class StructureCheck
             string markup = pending is null ? text : pending + "\n" + text;
             int startLine = pending is null ? line + 1 : pendingLine;
             pending = null;
+            var expressions = RazorExpressions.FindSpans(markup);
+            int span = 0;
             int pos = 0;
             while (pos < markup.Length)
             {
                 int lt = markup.IndexOf('<', pos);
                 if (lt < 0) break;
+
+                // '<' inside an explicit Razor expression is C#, not markup.
+                while (span < expressions.Count && expressions[span].End < lt) span++;
+                if (span < expressions.Count && lt > expressions[span].Start)
+                {
+                    pos = expressions[span].End + 1;
+                    continue;
+                }
+
                 if (markup.AsSpan(lt).StartsWith("<!--"))
                 {
                     int end = markup.IndexOf("-->", lt + 4, StringComparison.Ordinal);
@@ -139,6 +175,30 @@ internal static class StructureCheck
         foreach (var brace in braces)
             errors.Add(new FormatterDiagnostic("RF025", "Unclosed Razor brace", brace));
     }
+
+    /// <summary>
+    /// A line closes a Razor block when it starts with <c>}</c> followed by the
+    /// end of the line, <c>else</c>, a terminator, or a comment. This covers
+    /// <c>}</c>, <c>} else if (...)</c>, <c>} // end foreach</c> and <c>},</c>.
+    /// </summary>
+    internal static bool IsClosingBraceLine(string text)
+    {
+        if (text.Length == 0 || text[0] != '}') return false;
+        if (text.Length == 1) return true;
+        char next = text[1];
+        return char.IsWhiteSpace(next) || next is ')' or ']' or ';' or ',' or '/';
+    }
+
+    /// <summary>
+    /// A line opens a Razor block when it is a standalone brace, or ends with
+    /// <c>{</c> after a Razor keyword (including <c>else</c>, <c>try</c>,
+    /// <c>catch</c> and <c>finally</c>).
+    /// </summary>
+    private static bool OpensRazorBrace(string text) =>
+        text.Length > 0 &&
+        (text == "{" ||
+         (text.EndsWith('{') &&
+          (text[0] == '@' || text[0] == '}' || RazorHeaders.StartsBlock(text))));
 
     private static int TagEnd(string text, int from)
     {

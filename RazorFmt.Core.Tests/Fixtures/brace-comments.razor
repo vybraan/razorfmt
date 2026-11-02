@@ -1,0 +1,14 @@
+<div>
+@foreach (var item in items)
+{
+<p>@item.Name</p>
+} // end foreach
+<p>after</p>
+@switch (kind)
+{
+case Kind.A:
+<p>a</p>
+break;
+} // end switch
+<span>tail</span>
+</div>

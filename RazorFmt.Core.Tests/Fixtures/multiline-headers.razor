@@ -1,0 +1,48 @@
+@page "/multiline-headers"
+
+<div>
+@if (model.IsActive
+    && model.Count>0)
+{
+<p>ok</p>
+}
+else if(c>0) {
+<p>more</p>
+} else if (model.Kind
+    == Kind.Special) {
+<p>special</p>
+}
+else {
+<p>none</p>
+}
+@try {
+<p>trying</p>
+}
+catch (Exception ex) {
+<p>@ex.Message</p>
+}
+finally {
+<p>done</p>
+}
+@foreach (var item in items
+    .Where(x => x.Visible)
+    .OrderBy(x => x.Name))
+{
+<ItemRow Item="item" />
+}
+@switch (model.Kind
+    ?? Kind.None)
+{
+case Kind.None:
+<p>none</p>
+break;
+default:
+<p>other</p>
+break;
+}
+</div>
+
+@code {
+private DemoModel model=new();
+private List<Item> items=new();
+}
