@@ -19,14 +19,15 @@ internal static class RazorExpressions
     /// <summary>
     /// Finds expressions whose closing <c>)</c> is on a later line. Their body
     /// is C# the line scanner cannot interpret, so callers treat the lines as
-    /// opaque. Expressions inside code blocks, comments, raw elements, or an
-    /// unfinished tag are skipped.
+    /// opaque. Both explicit <c>@( ... )</c> and implicit calls such as
+    /// <c>@Foo(</c> are covered. Expressions inside code blocks, comments, raw
+    /// elements, or an unfinished tag are skipped.
     /// </summary>
     internal static List<ExpressionSpan> FindMultilineSpans(string[] lines, IReadOnlyList<CodeBlock> blocks)
     {
         var spans = new List<ExpressionSpan>();
         var text = string.Join("\n", lines);
-        if (!text.Contains("@(", StringComparison.Ordinal)) return spans;
+        if (!text.Contains('@')) return spans;
 
         var starts = CodeBlocks.LineStarts(lines);
         var skip = CommentLines(lines);
@@ -35,18 +36,54 @@ internal static class RazorExpressions
             for (int i = block.OpenLine; i <= block.CloseLine && i < skip.Length; i++) skip[i] = true;
 
         int pos = 0;
-        while (true)
+        while (pos < text.Length)
         {
-            int at = text.IndexOf("@(", pos, StringComparison.Ordinal);
+            int at = text.IndexOf('@', pos);
             if (at < 0) break;
 
-            // "@@(" is Razor's escaped literal '@', not an expression.
-            if (at > 0 && text[at - 1] == '@') { pos = at + 2; continue; }
+            // "@@" is Razor's escaped literal '@', not an expression.
+            if (at + 1 < text.Length && text[at + 1] == '@') { pos = at + 2; continue; }
+            if (at > 0 && text[at - 1] == '@') { pos = at + 1; continue; }
 
             int startLine = CodeBlocks.LineOfOffset(starts, at);
-            if (skip[startLine] || raw[startLine]) { pos = at + 2; continue; }
+            if (skip[startLine] || raw[startLine]) { pos = at + 1; continue; }
 
-            int close = CSharpBlockFormatter.FindMatchingParen(text, at + 1);
+            int open;
+            if (at + 1 < text.Length && text[at + 1] == '(')
+            {
+                open = at + 1;
+            }
+            else
+            {
+                int nameEnd = ReadExpressionName(text, at + 1);
+                if (nameEnd < 0) { pos = at + 1; continue; }
+
+                // "@await Foo(" puts whitespace between the keyword and the call.
+                int afterName = nameEnd;
+                if (nameEnd < text.Length && char.IsWhiteSpace(text[nameEnd]) &&
+                    text[(at + 1)..nameEnd] == "await")
+                {
+                    while (afterName < text.Length && char.IsWhiteSpace(text[afterName])) afterName++;
+                    int awaited = ReadExpressionName(text, afterName);
+                    if (awaited < 0) { pos = at + 1; continue; }
+                    afterName = awaited;
+                }
+
+                if (afterName >= text.Length || text[afterName] != '(') { pos = at + 1; continue; }
+
+                // Control-flow headers are handled line by line elsewhere.
+                string lineText = lines[startLine].Trim();
+                int leading = lines[startLine].Length - lines[startLine].TrimStart().Length;
+                if (RazorHeaders.TryFindStart(lineText, out _, out int headerOpen) &&
+                    afterName == starts[startLine] + leading + headerOpen)
+                {
+                    pos = afterName + 1;
+                    continue;
+                }
+                open = afterName;
+            }
+
+            int close = CSharpBlockFormatter.FindMatchingParen(text, open);
             if (close < 0) break;
 
             int endLine = CodeBlocks.LineOfOffset(starts, close);
@@ -57,6 +94,25 @@ internal static class RazorExpressions
         }
         return spans;
     }
+
+    /// <summary>
+    /// Reads a dotted expression name (<c>Foo</c>, <c>Model.Items</c>) starting
+    /// at <paramref name="start"/>. Returns the index just past it, or -1.
+    /// </summary>
+    private static int ReadExpressionName(string text, int start)
+    {
+        if (start >= text.Length || (!char.IsLetter(text[start]) && text[start] != '_'))
+            return -1;
+
+        int i = start;
+        while (true)
+        {
+            while (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+            if (i < text.Length && text[i] == '.') { i++; continue; }
+            return i;
+        }
+    }
+
 
     /// <summary>Maps every line in a span to that span for quick lookup.</summary>
     internal static ExpressionSpan?[] MapToLines(int lineCount, IReadOnlyList<ExpressionSpan> spans)

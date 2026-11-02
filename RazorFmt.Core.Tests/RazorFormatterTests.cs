@@ -404,6 +404,67 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void PreservesMultilineImplicitExpressionBody()
+    {
+        const string input =
+            "<div>\n" +
+            "@Foo(\n" +
+            "  x\n" +
+            ")\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @Foo(\n" +
+            "      x\n" +
+            "    )\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void DoesNotTreatMarkupInsideMultilineImplicitExpressionAsTags()
+    {
+        const string input =
+            "<div>\n" +
+            "@Model.Items.Where(x =>\n" +
+            "    x.Name == \"<div>\")\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @Model.Items.Where(x =>\n" +
+            "        x.Name == \"<div>\")\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void PreservesMultilineAwaitedExpressionBody()
+    {
+        const string input =
+            "<div>\n" +
+            "@await Foo(\n" +
+            "  x\n" +
+            ")\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @await Foo(\n" +
+            "      x\n" +
+            "    )\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void IgnoresMarkupInsideRazorExpressionStrings()
     {
         const string input = "<div>\n<p>@(\"<div>\")</p>\n<span>after</span>\n</div>\n";
