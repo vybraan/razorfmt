@@ -467,6 +467,42 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void ExpandsAndFormatsInlineCodeBlock()
+    {
+        const string input = "@code { private int x=1; }\n";
+        const string expected = "@code {\n    private int x = 1;\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void ExpandsInlineCodeBlockInsideMarkup()
+    {
+        const string input = "<div>\n@code { private int x=1; }\n</div>\n";
+        const string expected = "<div>\n    @code {\n        private int x = 1;\n    }\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsContentAfterTheOpeningBrace()
+    {
+        const string input = "@code { private int x=1;\nprivate int y=2;\n}\n";
+        const string expected = "@code {\n    private int x = 1;\n    private int y = 2;\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void ExpandsInlineFunctionsBlock()
+    {
+        const string input = "@functions { void M(){ } }\n";
+        const string expected = "@functions {\n    void M() { }\n}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void DoesNotTreatCodePrefixedIdentifierAsBlock()
     {
         // "@codeSample" must not be mistaken for "@code".

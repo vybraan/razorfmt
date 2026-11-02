@@ -85,8 +85,9 @@ public sealed class RazorFormatter : IRazorFormatter
             {
                 pendingSwitch = false;
                 int depth = Depth();
-                for (int l = i; l <= block.BraceLine; l++)
+                for (int l = i; l < block.BraceLine; l++)
                     output.Add(Pad(padUnit, depth) + lines[l].Trim());
+                output.Add(Pad(padUnit, depth) + block.OpenText);
                 foreach (var bodyLine in block.Body)
                     output.Add(bodyLine.Length == 0 ? "" : Pad(padUnit, depth + 1) + bodyLine);
                 output.Add(Pad(padUnit, depth) + "}");
