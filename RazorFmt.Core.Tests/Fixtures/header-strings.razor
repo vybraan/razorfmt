@@ -1,0 +1,12 @@
+<div>
+@foreach (var i in items.Where(x => x.Name.Contains("<div>")))
+{
+<p>@i</p>
+}
+@if (url.Contains("<script>"))
+{
+<p>x</p>
+}
+<p>@Foo<Bar>()</p>
+<span>after</span>
+</div>

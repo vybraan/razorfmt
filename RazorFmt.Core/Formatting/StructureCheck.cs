@@ -146,6 +146,11 @@ internal static class StructureCheck
                 }
                 int nameAt = lt + 1;
                 bool closing = nameAt < markup.Length && markup[nameAt] == '/';
+                // Match the indenter: '<' glued to text is a C# generic, not a
+                // tag. A closing tag after text is still a tag.
+                char prev = lt > 0 ? markup[lt - 1] : '\0';
+                bool openingStart = lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
+                if (!closing && !openingStart) { pos = lt + 1; continue; }
                 if (closing) nameAt++;
                 if (nameAt >= markup.Length || !char.IsLetter(markup[nameAt]))
                 {

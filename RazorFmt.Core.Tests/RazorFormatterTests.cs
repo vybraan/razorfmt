@@ -157,6 +157,61 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void DoesNotTreatMarkupInHeaderStringsAsTags()
+    {
+        const string input =
+            "<div>\n" +
+            "@foreach (var i in items.Where(x => x.Name.Contains(\"<div>\")))\n" +
+            "{\n" +
+            "<p>@i</p>\n" +
+            "}\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @foreach (var i in items.Where(x => x.Name.Contains(\"<div>\")))\n" +
+            "    {\n" +
+            "        <p>@i</p>\n" +
+            "    }\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void DoesNotTreatMarkupInHeaderStringsAsRawElement()
+    {
+        const string input =
+            "<div>\n" +
+            "@if (url.Contains(\"<script>\"))\n" +
+            "{\n" +
+            "<p>x</p>\n" +
+            "}\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @if (url.Contains(\"<script>\"))\n" +
+            "    {\n" +
+            "        <p>x</p>\n" +
+            "    }\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void AllowsGenericMethodCallInText()
+    {
+        const string input = "<div>\n<p>@Foo<Bar>()</p>\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    <p>@Foo<Bar>()</p>\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void JoinsShortMultilineHeader()
     {
         const string input = "@if (model.IsActive\n    && model.Count>0)\n{\n<p>ok</p>\n}\n";

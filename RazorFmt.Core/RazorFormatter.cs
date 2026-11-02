@@ -315,10 +315,21 @@ public sealed class RazorFormatter : IRazorFormatter
             if (display[0] == '}') braceDepth = Math.Max(0, braceDepth - 1);
             int lineDepth = Depth();
 
+            // The C# in a control-flow header is not markup: '<' inside a
+            // string must not open a tag or a raw element.
+            string tagSource = display;
+            if (RazorHeaders.TryFindStart(display, out _, out int tagHeaderOpen))
+            {
+                int headerClose = CSharpBlockFormatter.FindMatchingParen(display, tagHeaderOpen);
+                tagSource = headerClose >= 0
+                    ? display[..tagHeaderOpen] + new string(' ', headerClose + 1 - tagHeaderOpen) + display[(headerClose + 1)..]
+                    : display[..tagHeaderOpen];
+            }
+
             // Apply markup tag events in order. The line is emitted at the depth
             // after leading closes but before its first opening tag.
             bool opened = false;
-            foreach (var tag in TagEvents(display))
+            foreach (var tag in TagEvents(tagSource))
             {
                 if (tag.Closing)
                 {
