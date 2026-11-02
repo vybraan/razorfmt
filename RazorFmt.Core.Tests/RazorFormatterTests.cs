@@ -790,6 +790,31 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void MultilineAttributeExpressionIgnoresArrowsAndStrings()
+    {
+        const string input =
+            "<div>\n" +
+            "<FluentButton OnClick=\"@Foo(\n" +
+            "    x => \"<span>\"\n" +
+            ")\">\n" +
+            "Go\n" +
+            "</FluentButton>\n" +
+            "<span>after</span>\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <FluentButton OnClick=\"@Foo(\n" +
+            "        x => \"<span>\"\n" +
+            "        )\">\n" +
+            "        Go\n" +
+            "    </FluentButton>\n" +
+            "    <span>after</span>\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void CollapsesBlankLines()
     {
         var input = "<div>\n\n\n\n<p>x</p>\n</div>\n";

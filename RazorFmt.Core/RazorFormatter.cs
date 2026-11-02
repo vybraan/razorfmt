@@ -123,7 +123,8 @@ public sealed class RazorFormatter : IRazorFormatter
             {
                 string continuation = RazorExpressions.Format(trimmed, _csharp, options);
                 output.Add(continuation.Length == 0 ? "" : Pad(padUnit, Depth()) + continuation);
-                int gt = FindTagEnd(continuation, 0);
+                char quote = pendingTag.Quote;
+                int gt = FindTagEnd(continuation, 0, ref quote);
                 if (gt >= 0)
                 {
                     bool selfClose = gt > 0 && continuation[gt - 1] == '/';
@@ -150,6 +151,10 @@ public sealed class RazorFormatter : IRazorFormatter
 
                     // Content after the tag's '>' can still open or close tags.
                     if (!rawStarted) ApplyTags(TagEvents(continuation[(gt + 1)..]), tags, ref raw);
+                }
+                else
+                {
+                    pendingTag = pendingTag with { Quote = quote };
                 }
                 i++;
                 continue;
@@ -337,7 +342,7 @@ public sealed class RazorFormatter : IRazorFormatter
                     if (!opened) lineDepth = Depth();
                     if (tag.Incomplete)
                     {
-                        pendingTag = new PendingTag(tag.Name, Frame: null);
+                        pendingTag = new PendingTag(tag.Name, Frame: null, tag.Quote);
                         break;
                     }
                     continue;
@@ -353,7 +358,7 @@ public sealed class RazorFormatter : IRazorFormatter
                     // The frame is removed then for void or self-closing tags.
                     var pendingFrame = new TagFrame(tag.Name, IsOptional(tag.Name));
                     tags.Add(pendingFrame);
-                    pendingTag = new PendingTag(tag.Name, pendingFrame);
+                    pendingTag = new PendingTag(tag.Name, pendingFrame, tag.Quote);
                     break;
                 }
 
@@ -477,11 +482,12 @@ public sealed class RazorFormatter : IRazorFormatter
                 continue;
             }
 
-            int gt = FindTagEnd(s, nameStart2 + name.Length);
+            char quote = '\0';
+            int gt = FindTagEnd(s, nameStart2 + name.Length, ref quote);
             if (gt < 0)
             {
                 // The tag continues on the next line; everything after it belongs to the tag.
-                events.Add(new TagEvent(name, close, SelfClosing: false, Incomplete: true));
+                events.Add(new TagEvent(name, close, SelfClosing: false, Incomplete: true, quote));
                 break;
             }
 
@@ -583,9 +589,9 @@ public sealed class RazorFormatter : IRazorFormatter
         public bool Optional { get; } = optional;
     }
 
-    private sealed record PendingTag(string Name, TagFrame? Frame);
+    private sealed record PendingTag(string Name, TagFrame? Frame, char Quote);
 
-    private sealed record TagEvent(string Name, bool Closing, bool SelfClosing, bool Incomplete);
+    private sealed record TagEvent(string Name, bool Closing, bool SelfClosing, bool Incomplete, char Quote = '\0');
 
     private static int SkipToGt(string s, int from)
     {
@@ -630,9 +636,26 @@ public sealed class RazorFormatter : IRazorFormatter
         "summary", "dialog", "template", "slot", "text",
     };
 
-    private static int FindTagEnd(string s, int from)
+    private static int FindTagEnd(string s, int from) => FindTagEnd(s, from, '\0');
+
+    private static int FindTagEnd(string s, int from, char quote)
     {
-        char quote = '\0';
+        for (int j = from; j < s.Length; j++)
+        {
+            char c = s[j];
+            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') { quote = c; continue; }
+            if (c == '>') return j;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Finds the tag's closing <c>&gt;</c>, carrying quote state across lines.
+    /// Returns -1 when the tag is still open and updates <paramref name="quote"/>.
+    /// </summary>
+    private static int FindTagEnd(string s, int from, ref char quote)
+    {
         for (int j = from; j < s.Length; j++)
         {
             char c = s[j];
