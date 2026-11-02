@@ -23,7 +23,10 @@ internal static class RazorExpressions
     /// <c>@Foo(</c> are covered. Expressions inside code blocks, comments, raw
     /// elements, or an unfinished tag are skipped.
     /// </summary>
-    internal static List<ExpressionSpan> FindMultilineSpans(string[] lines, IReadOnlyList<CodeBlock> blocks)
+    internal static List<ExpressionSpan> FindMultilineSpans(
+        string[] lines,
+        IReadOnlyList<CodeBlock> blocks,
+        List<FormatterDiagnostic> diagnostics)
     {
         var spans = new List<ExpressionSpan>();
         var text = string.Join("\n", lines);
@@ -84,7 +87,11 @@ internal static class RazorExpressions
             }
 
             int close = CSharpBlockFormatter.FindMatchingParen(text, open);
-            if (close < 0) break;
+            if (close < 0)
+            {
+                diagnostics.Add(new FormatterDiagnostic("RF026", "Unterminated Razor expression", startLine + 1));
+                break;
+            }
 
             int endLine = CodeBlocks.LineOfOffset(starts, close);
             int startColumn = at - starts[startLine];

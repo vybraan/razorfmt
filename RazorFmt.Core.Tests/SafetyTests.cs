@@ -18,6 +18,8 @@ public class SafetyTests
     [InlineData("@functions {\nint x=1;\n} trailing\n", "RF013")]
     [InlineData("<div\nclass=\"bad\"\n", "RF023")]
     [InlineData("@if (a &&\n<div>x</div>\n", "RF026")]
+    [InlineData("<div>\n@(\n  x\n<p>y</p>\n</div>\n", "RF026")]
+    [InlineData("<div>\n@Foo(\n  x\n<p>y</p>\n</div>\n", "RF026")]
     public void MalformedOrUnsupportedInputFailsWithoutChangingSource(string source, string code)
     {
         var result = _formatter.Format(source);

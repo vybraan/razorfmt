@@ -33,7 +33,7 @@ public sealed class RazorFormatter : IRazorFormatter
             var blocks = options.FormatCSharp
                 ? CodeBlocks.Find(lines, _csharp, options, diagnostics)
                 : new List<CodeBlock>();
-            var spans = RazorExpressions.FindMultilineSpans(lines, blocks);
+            var spans = RazorExpressions.FindMultilineSpans(lines, blocks, diagnostics);
             if (diagnostics.Count == 0)
                 StructureCheck.Check(lines, blocks, spans, diagnostics);
             if (diagnostics.Count != 0)
