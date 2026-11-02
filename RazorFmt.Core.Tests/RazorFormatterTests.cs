@@ -501,6 +501,15 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void KeepsTagsAfterAnUnbalancedQuoteInText()
+    {
+        const string input = "<div>\n<p>He said \"hi</p>\n<span>after</span>\n</div>\n";
+        const string expected = "<div>\n    <p>He said \"hi</p>\n    <span>after</span>\n</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void IgnoresMarkupInExpressionAtStartOfLine()
     {
         const string input = "@(\"<div>\")\n<p>after</p>\n";

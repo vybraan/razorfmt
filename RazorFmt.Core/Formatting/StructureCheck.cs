@@ -125,28 +125,14 @@ internal static class StructureCheck
             pending = null;
             var expressions = RazorExpressions.FindSpans(markup);
             int span = 0;
-            bool inString = false;
             int pos = 0;
             while (pos < markup.Length)
             {
-                char c = markup[pos];
-
-                // '<' inside a quoted string is text, not markup. This covers
-                // C# strings in Razor expressions and quoted attribute values.
-                if (c == '\n') { inString = false; pos++; continue; }
-                if (inString)
-                {
-                    if (c == '\\') { pos += 2; continue; }
-                    if (c == '"') inString = false;
-                    pos++;
-                    continue;
-                }
-                if (c == '"') { inString = true; pos++; continue; }
-                if (c != '<') { pos++; continue; }
+                if (markup[pos] != '<') { pos++; continue; }
 
                 int lt = pos;
 
-                // '<' inside an explicit Razor expression is C#, not markup.
+                // '<' inside a Razor expression is C#, not markup.
                 while (span < expressions.Count && expressions[span].End < lt) span++;
                 if (span < expressions.Count && lt > expressions[span].Start)
                 {

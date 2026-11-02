@@ -441,27 +441,14 @@ public sealed class RazorFormatter : IRazorFormatter
         var events = new List<TagEvent>();
         var expressions = RazorExpressions.FindSpans(s);
         int span = 0;
-        bool inString = false;
         int i = 0;
         while (i < s.Length)
         {
-            char c = s[i];
-
-            // A '<' inside a quoted string is text, not markup. This covers
-            // C# strings in Razor expressions and quoted attribute values.
-            if (inString)
-            {
-                if (c == '\\') { i += 2; continue; }
-                if (c == '"') inString = false;
-                i++;
-                continue;
-            }
-            if (c == '"') { inString = true; i++; continue; }
-            if (c != '<') { i++; continue; }
+            if (s[i] != '<') { i++; continue; }
 
             int lt = i;
 
-            // '<' inside an explicit Razor expression is C#, not markup.
+            // '<' inside a Razor expression is C#, not markup.
             while (span < expressions.Count && expressions[span].End < lt) span++;
             if (span < expressions.Count && lt > expressions[span].Start)
             {

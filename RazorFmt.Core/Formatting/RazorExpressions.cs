@@ -172,28 +172,56 @@ internal static class RazorExpressions
         return lt >= 0 && lt > prefix.LastIndexOf('>');
     }
     /// <summary>
-    /// Finds same-line <c>@( ... )</c> spans, ignoring escaped <c>@@(</c>.
-    /// The span covers the <c>@</c> through the closing <c>)</c>.
+    /// Finds same-line explicit <c>@( ... )</c> and implicit <c>@Foo( ... )</c>
+    /// spans, ignoring escaped <c>@@</c>. The span covers the <c>@</c> through
+    /// the closing <c>)</c>, so markup-like text in their C# is not scanned.
     /// </summary>
     internal static List<(int Start, int End)> FindSpans(string line)
     {
         var spans = new List<(int Start, int End)>();
-        if (!line.Contains("@(", StringComparison.Ordinal)) return spans;
+        if (!line.Contains('@')) return spans;
 
         int pos = 0;
-        while (true)
+        while (pos < line.Length)
         {
-            int at = line.IndexOf("@(", pos, StringComparison.Ordinal);
+            int at = line.IndexOf('@', pos);
             if (at < 0) break;
+            if (at + 1 >= line.Length) break;
+            if (line[at + 1] == '@') { pos = at + 2; continue; }
 
-            if (at > 0 && line[at - 1] == '@')
+            int open;
+            if (line[at + 1] == '(')
             {
-                pos = at + 2;
-                continue;
+                open = at + 1;
+            }
+            else
+            {
+                int nameEnd = ReadExpressionName(line, at + 1);
+                if (nameEnd < 0) { pos = at + 1; continue; }
+
+                int afterName = nameEnd;
+                if (nameEnd < line.Length && char.IsWhiteSpace(line[nameEnd]) &&
+                    line[(at + 1)..nameEnd] == "await")
+                {
+                    while (afterName < line.Length && char.IsWhiteSpace(line[afterName])) afterName++;
+                    int awaited = ReadExpressionName(line, afterName);
+                    if (awaited < 0) { pos = at + 1; continue; }
+                    afterName = awaited;
+                }
+
+                if (afterName >= line.Length || line[afterName] != '(') { pos = at + 1; continue; }
+
+                // Control-flow headers are tracked as blocks, not expressions.
+                if (RazorHeaders.TryFindStart(line, out _, out int headerOpen) && headerOpen == afterName)
+                {
+                    pos = afterName + 1;
+                    continue;
+                }
+                open = afterName;
             }
 
-            int close = CSharpBlockFormatter.FindMatchingParen(line, at + 1);
-            if (close < 0) break;
+            int close = CSharpBlockFormatter.FindMatchingParen(line, open);
+            if (close < 0) { pos = at + 1; continue; }
 
             spans.Add((at, close));
             pos = close + 1;
