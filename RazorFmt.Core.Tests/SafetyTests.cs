@@ -13,7 +13,7 @@ public class SafetyTests
     [InlineData("@if (ok)\n{\n<p>hello</p>\n", "RF025")]
     [InlineData("}\n", "RF022")]
     [InlineData("@code {\nint x=1;\n", "RF011")]
-    [InlineData("@code { private int x=1; }\n", "RF013")]
+    [InlineData("@code { private int x=1; } trailing\n", "RF013")]
     [InlineData("@functions {\nint x=1;\n} trailing\n", "RF013")]
     [InlineData("<div\nclass=\"bad\"\n", "RF023")]
     [InlineData("@if (a &&\n<div>x</div>\n", "RF026")]

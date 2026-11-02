@@ -5,7 +5,16 @@ namespace RazorFmt.Core.Formatting;
 /// <param name="BraceLine">Index of the line containing the opening <c>{</c>.</param>
 /// <param name="CloseLine">Index of the line containing the matching <c>}</c>.</param>
 /// <param name="Body">Roslyn-formatted body lines, relative to indent 0.</param>
-internal sealed record CodeBlock(int OpenLine, int BraceLine, int CloseLine, IReadOnlyList<string> Body);
+/// <param name="OpenText">
+/// The opening brace line truncated after <c>{</c>. Anything that followed the
+/// brace belongs to <paramref name="Body"/>, so an inline block can be expanded.
+/// </param>
+internal sealed record CodeBlock(
+    int OpenLine,
+    int BraceLine,
+    int CloseLine,
+    IReadOnlyList<string> Body,
+    string OpenText);
 
 internal static class CodeBlocks
 {
@@ -45,14 +54,13 @@ internal static class CodeBlocks
             }
 
             int closeLine = LineOfOffset(starts, closeOffset);
-            // The emitter writes the directive, body and closing brace on separate
-            // lines. Inline bodies or trailing content would be discarded by it.
-            if (braceLine == closeLine ||
-                lines[braceLine][(braceCol + 1)..].Trim().Length != 0 ||
-                lines[closeLine][(closeOffset - starts[closeLine] + 1)..].Trim().Length != 0)
+            // The emitter writes the closing brace on its own line. Content after
+            // it would be discarded, so reject that shape instead of guessing.
+            int afterClose = closeOffset - starts[closeLine] + 1;
+            if (lines[closeLine][afterClose..].Trim().Length != 0)
             {
                 if (isDirective)
-                    diagnostics.Add(new FormatterDiagnostic("RF013", "Inline or trailing content in @code/@functions is not supported", i + 1));
+                    diagnostics.Add(new FormatterDiagnostic("RF013", "Trailing content after @code/@functions is not supported", i + 1));
                 continue;
             }
 
@@ -80,7 +88,12 @@ internal static class CodeBlocks
                 continue;
             }
 
-            result.Add(new CodeBlock(i, braceLine, closeLine, body));
+            result.Add(new CodeBlock(
+                i,
+                braceLine,
+                closeLine,
+                body,
+                lines[braceLine][..(braceCol + 1)].Trim()));
             i = closeLine; // continue after the block
         }
 
