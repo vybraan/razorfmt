@@ -695,6 +695,31 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void ClosesRawElementOnALineWithContent()
+    {
+        const string input =
+            "<div>\n" +
+            "@if (ok)\n" +
+            "{\n" +
+            "<pre>  keep\n" +
+            "    this  </pre>\n" +
+            "<p>after</p>\n" +
+            "}\n" +
+            "</div>\n";
+        const string expected =
+            "<div>\n" +
+            "    @if (ok)\n" +
+            "    {\n" +
+            "        <pre>  keep\n" +
+            "    this  </pre>\n" +
+            "        <p>after</p>\n" +
+            "    }\n" +
+            "</div>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void CollapsesBlankLines()
     {
         var input = "<div>\n\n\n\n<p>x</p>\n</div>\n";

@@ -55,9 +55,11 @@ internal static class StructureCheck
             }
             if (raw is not null)
             {
-                if (text.Contains("</" + raw, StringComparison.OrdinalIgnoreCase))
-                    raw = null;
-                else continue;
+                int close = text.IndexOf("</" + raw, StringComparison.OrdinalIgnoreCase);
+                if (close < 0) continue;
+                raw = null;
+                // Raw content before the closing tag is opaque; scan from the tag on.
+                text = text[close..];
             }
 
             // Lines between the ends of a multiline @( ... ) expression are C#,
