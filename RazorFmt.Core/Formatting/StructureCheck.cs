@@ -80,6 +80,9 @@ internal static class StructureCheck
                 continue;
             }
 
+            if (pending is null && text.StartsWith("@:", StringComparison.Ordinal))
+                continue;
+
             if (pending is null)
             {
                 // Track only standalone Razor control-flow braces. Inline C# and

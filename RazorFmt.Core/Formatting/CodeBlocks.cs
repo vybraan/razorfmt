@@ -35,7 +35,7 @@ internal static class CodeBlocks
 
             var t = lines[i].TrimStart();
             bool isDirective = IsCodeDirective(t);
-            bool isRazorBlock = !isDirective && t == "@{";
+            bool isRazorBlock = !isDirective && t.StartsWith("@{", StringComparison.Ordinal);
             if (!isDirective && !isRazorBlock) continue;
 
             if (!TryFindBrace(lines, starts, i, out int braceLine, out int braceCol))
@@ -73,7 +73,13 @@ internal static class CodeBlocks
                     // Only pure C# bodies are formatted; mixed Razor/markup
                     // bodies fall through to the normal line indenter.
                     var formatted = formatter.TryFormatStatements(bodyText, options);
-                    if (formatted is null) continue;
+                    if (formatted is null)
+                    {
+                        // Inline mixed code/markup has no reliable line boundary.
+                        if (braceLine == closeLine)
+                            diagnostics.Add(new FormatterDiagnostic("RF013", "Inline @{ } with markup is not supported", i + 1));
+                        continue;
+                    }
                     body = formatted;
                 }
                 else
