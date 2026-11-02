@@ -1,0 +1,18 @@
+@code {
+    private void M()
+    {
+        if (_ok)
+            _a = 1;
+        else
+            _b = 2;
+    }
+
+    private string Label =>
+        _state switch
+    {
+        State.A =>
+            "A",
+        _ =>
+            "B"
+    };
+}

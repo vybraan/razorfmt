@@ -5,6 +5,10 @@ namespace RazorFmt.Core.Formatting;
 /// <param name="BraceLine">Index of the line containing the opening <c>{</c>.</param>
 /// <param name="CloseLine">Index of the line containing the matching <c>}</c>.</param>
 /// <param name="Body">Roslyn-formatted body lines, relative to indent 0.</param>
+/// <param name="KeepIndent">
+/// Per body line: true when the line is inside a multi-line string literal and
+/// must keep its exact whitespace instead of receiving the block indent.
+/// </param>
 /// <param name="OpenText">
 /// The opening brace line truncated after <c>{</c>. Anything that followed the
 /// brace belongs to <paramref name="Body"/>, so an inline block can be expanded.
@@ -14,7 +18,9 @@ internal sealed record CodeBlock(
     int BraceLine,
     int CloseLine,
     IReadOnlyList<string> Body,
-    string OpenText);
+    IReadOnlyList<bool> KeepIndent,
+    string OpenText,
+    bool Preserve = false);
 
 internal static class CodeBlocks
 {
@@ -65,7 +71,20 @@ internal static class CodeBlocks
             }
 
             var bodyText = text[(openOffset + 1)..closeOffset];
-            IReadOnlyList<string> body;
+
+            // Bodies may contain Razor templates (@<div> ... </div>), which are
+            // not C#. Roslyn cannot format those; keep the block as written
+            // rather than letting it rewrite or drop the template.
+            if (bodyText.Contains("@<", StringComparison.Ordinal))
+            {
+                result.Add(new CodeBlock(
+                    i, braceLine, closeLine,
+                    Array.Empty<string>(), Array.Empty<bool>(), "", Preserve: true));
+                i = closeLine;
+                continue;
+            }
+
+            CSharpBlockFormatter.FormattedBody? body;
             try
             {
                 if (isRazorBlock)
@@ -94,17 +113,33 @@ internal static class CodeBlocks
                 continue;
             }
 
+            // Unparseable or token-changing output is never written.
+            if (body is null ||
+                (!isRazorBlock &&
+                 WithoutWhitespace(bodyText) != WithoutWhitespace(string.Join("\n", body.Lines))))
+            {
+                result.Add(new CodeBlock(
+                    i, braceLine, closeLine,
+                    Array.Empty<string>(), Array.Empty<bool>(), "", Preserve: true));
+                i = closeLine;
+                continue;
+            }
+
             result.Add(new CodeBlock(
                 i,
                 braceLine,
                 closeLine,
-                body,
+                body.Lines,
+                body.KeepIndent,
                 lines[braceLine][..(braceCol + 1)].Trim()));
             i = closeLine; // continue after the block
         }
 
         return result;
     }
+
+    private static string WithoutWhitespace(string value) =>
+        new(value.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
     private static bool IsCodeDirective(string trimmed) =>
         MatchesKeyword(trimmed, "@code") || MatchesKeyword(trimmed, "@functions");

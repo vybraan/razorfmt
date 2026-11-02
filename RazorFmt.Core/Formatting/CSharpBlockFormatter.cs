@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Host.Mef;
 using Microsoft.CodeAnalysis.Options;
@@ -14,19 +15,28 @@ namespace RazorFmt.Core.Formatting;
 internal sealed class CSharpBlockFormatter
 {
     private const string WrapperName = "__RazorFmt__";
+
+    /// <summary>
+    /// Formatted body lines, relative to indent 0, plus a flag per line for
+    /// lines that are inside a multi-line string literal. Those lines keep
+    /// their exact whitespace because it is part of the string value.
+    /// </summary>
+    internal sealed record FormattedBody(IReadOnlyList<string> Lines, IReadOnlyList<bool> KeepIndent);
+
     private readonly AdhocWorkspace _workspace = new(MefHostServices.DefaultHost);
 
-    public IReadOnlyList<string> Format(string body, FormatterOptions options)
+    public FormattedBody? Format(string body, FormatterOptions options)
     {
-        // Normalise the incoming body so the synthetic class always parses.
-        var normalized = body.Replace("\r\n", "\n").Replace("\r", "\n").Trim('\n');
-        var source = $"class {WrapperName}\n{{\n{normalized}\n}}\n";
+        var original = body.Replace("\r\n", "\n").Replace("\r", "\n").Trim('\n');
+        var source = $"class {WrapperName}\n{{\n{original}\n}}\n";
 
         var tree = CSharpSyntaxTree.ParseText(source);
-        var root = tree.GetRoot();
+        if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
+            return null;
 
+        var root = tree.GetRoot();
         var formatted = Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
-        return ExtractBody(formatted);
+        return NormalizeBody(ExtractBody(formatted), options, levels: 1);
     }
 
     /// <summary>
@@ -72,7 +82,7 @@ internal sealed class CSharpBlockFormatter
     /// Formats a Razor <c>@{ ... }</c> body when it is pure C#. Returns null when
     /// the body contains markup or Razor syntax, so the caller can leave it alone.
     /// </summary>
-    public IReadOnlyList<string>? TryFormatStatements(string body, FormatterOptions options)
+    public FormattedBody? TryFormatStatements(string body, FormatterOptions options)
     {
         var normalized = body.Replace("\r\n", "\n").Replace("\r", "\n").Trim('\n');
         var source =
@@ -83,13 +93,17 @@ internal sealed class CSharpBlockFormatter
         var tree = CSharpSyntaxTree.ParseText(source);
         if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error)) return null;
 
-        var formatted = Formatter.Format(tree.GetRoot(), _workspace, FormatOptions(options)).ToFullString();
+        var root = tree.GetRoot();
+        var formatted = Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
+
         var lines = ExtractMarkedBody(formatted);
         if (lines is null) return null;
 
+        var result = NormalizeBody(lines, options, levels: 2);
+
         // Be conservative: formatting may only change whitespace.
-        if (WithoutWhitespace(normalized) != WithoutWhitespace(string.Join("\n", lines))) return null;
-        return lines;
+        if (WithoutWhitespace(normalized) != WithoutWhitespace(string.Join("\n", result.Lines))) return null;
+        return result;
     }
 
     private static IReadOnlyList<string>? ExtractMarkedBody(string formatted)
@@ -101,7 +115,7 @@ internal sealed class CSharpBlockFormatter
 
         var body = lines[(begin + 1)..end].ToList();
         while (body.Count > 0 && body[^1].Trim().Length == 0) body.RemoveAt(body.Count - 1);
-        return Dedent(body);
+        return body;
     }
 
     private static string WithoutWhitespace(string value) =>
@@ -151,27 +165,217 @@ internal sealed class CSharpBlockFormatter
         // Remove trailing blank lines introduced by the wrapper.
         while (body.Count > 0 && body[^1].Trim() == "") body.RemoveAt(body.Count - 1);
 
-        // Strip the common leading indent (Roslyn indents members by one level).
-        return Dedent(body);
+        return body;
     }
 
-    private static IReadOnlyList<string> Dedent(IReadOnlyList<string> lines)
+    /// <summary>
+    /// Removes the synthetic wrapper's indent and restores structural indentation
+    /// from brace nesting. Continuation and unbraced statement lines sit one
+    /// level deeper, and lines inside a multi-line string literal are left
+    /// exactly as written.
+    /// </summary>
+    private static FormattedBody NormalizeBody(
+        IReadOnlyList<string> lines,
+        FormatterOptions options,
+        int levels)
     {
-        int min = int.MaxValue;
-        foreach (var line in lines)
-        {
-            if (line.Trim() == "") continue;
-            int n = 0;
-            while (n < line.Length && line[n] is ' ' or '\t') n++;
-            if (n < min) min = n;
-        }
-        if (min is 0 or int.MaxValue) return lines;
+        if (lines.Count == 0)
+            return new FormattedBody(lines, Array.Empty<bool>());
 
-        var result = new List<string>(lines.Count);
-        foreach (var line in lines)
+        var keep = MarkMultilineStringLines(lines, levels);
+
+        // Preprocessor directives conventionally keep their column.
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].TrimStart().StartsWith('#')) keep[i] = true;
+
+        string unit = options.UseTabs ? "\t" : new string(' ', Math.Max(1, options.IndentSize));
+        string prefix = string.Concat(Enumerable.Repeat(unit, levels));
+
+        var result = new string[lines.Count];
+        for (int i = 0; i < lines.Count; i++)
         {
-            result.Add(line.Length >= min ? line[min..] : line.TrimStart());
+            result[i] = !keep[i] && lines[i].StartsWith(prefix, StringComparison.Ordinal)
+                ? lines[i][prefix.Length..]
+                : lines[i];
         }
-        return result;
+
+        var floors = BraceFloors(result, levels);
+        for (int i = 0; i < result.Length; i++)
+        {
+            if (keep[i] || result[i].Trim().Length == 0 || result[i].TrimStart().StartsWith('#'))
+                continue;
+
+            int level = floors[i];
+            if (IsSingleStatementBody(result, keep, i) || IsContinuation(result, keep, i))
+                level++;
+
+            result[i] = Pad(unit, level) + result[i].TrimStart();
+        }
+
+        return new FormattedBody(result, keep);
+    }
+
+    /// <summary>True when a line continues the expression started on an earlier line.</summary>
+    private static bool IsContinuation(IReadOnlyList<string> lines, IReadOnlyList<bool> keep, int index)
+    {
+        string current = lines[index].TrimStart();
+        if (IsCommentLine(current)) return false;
+        if (current.StartsWith("? ", StringComparison.Ordinal) ||
+            current.StartsWith(":", StringComparison.Ordinal) ||
+            current.StartsWith(".", StringComparison.Ordinal) ||
+            current.StartsWith("&&", StringComparison.Ordinal) ||
+            current.StartsWith("||", StringComparison.Ordinal) ||
+            current.StartsWith("??", StringComparison.Ordinal) ||
+            current.StartsWith("or ", StringComparison.Ordinal) ||
+            current.StartsWith("and ", StringComparison.Ordinal))
+            return true;
+
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (keep[i] || lines[i].Trim().Length == 0) continue;
+            if (IsCommentLine(lines[i])) continue;
+            string previous = lines[i].TrimEnd();
+            return previous.EndsWith("=>", StringComparison.Ordinal) ||
+                   previous.EndsWith('=') ||
+                   previous.EndsWith('+') ||
+                   previous.EndsWith('-') ||
+                   previous.EndsWith('*') ||
+                   previous.EndsWith('/') ||
+                   previous.EndsWith('%') ||
+                   previous.EndsWith('&') ||
+                   previous.EndsWith('|') ||
+                   previous.EndsWith('?') ||
+                   previous.EndsWith(':') ||
+                   previous.EndsWith('(') ||
+                   previous.EndsWith('[') ||
+                   previous.EndsWith('.');
+        }
+
+        return false;
+    }
+
+    private static bool IsCommentLine(string line) =>
+        line.StartsWith("//", StringComparison.Ordinal) ||
+        line.StartsWith("/*", StringComparison.Ordinal) ||
+        line.StartsWith("*", StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when the previous line is an unbraced control-flow header, so this
+    /// statement is its body and sits one level deeper.
+    /// </summary>
+    private static bool IsSingleStatementBody(IReadOnlyList<string> lines, IReadOnlyList<bool> keep, int index)
+    {
+        string current = lines[index].TrimStart();
+        if (current.StartsWith('{') || IsCommentLine(current)) return false;
+
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (keep[i] || lines[i].Trim().Length == 0) continue;
+            if (IsCommentLine(lines[i].TrimStart())) continue;
+            string previous = lines[i].Trim();
+            if (previous.EndsWith('{') || previous.EndsWith(';') || previous.EndsWith('}')) return false;
+            return previous == "else" ||
+                   previous.StartsWith("else if", StringComparison.Ordinal) ||
+                   previous.StartsWith("if (", StringComparison.Ordinal) ||
+                   previous.StartsWith("for (", StringComparison.Ordinal) ||
+                   previous.StartsWith("foreach (", StringComparison.Ordinal) ||
+                   previous.StartsWith("while (", StringComparison.Ordinal) ||
+                   previous.StartsWith("using (", StringComparison.Ordinal) ||
+                   previous.StartsWith("lock (", StringComparison.Ordinal) ||
+                   previous.StartsWith("catch (", StringComparison.Ordinal) ||
+                   previous == "try" || previous == "finally" || previous == "do";
+        }
+
+        return false;
+    }
+
+    /// <summary>Minimum indent level implied by brace nesting on each line.</summary>
+    private static int[] BraceFloors(IReadOnlyList<string> lines, int levels)
+    {
+        var floors = new int[lines.Count];
+        if (lines.Count == 0) return floors;
+
+        var (text, offset) = WrapForParse(lines, levels);
+        var tree = CSharpSyntaxTree.ParseText(text);
+        var perLine = new List<SyntaxToken>?[lines.Count];
+
+        foreach (var token in tree.GetRoot().DescendantTokens())
+        {
+            if (!token.IsKind(SyntaxKind.OpenBraceToken) && !token.IsKind(SyntaxKind.CloseBraceToken))
+                continue;
+            if (token.Parent is InterpolationSyntax) continue;
+
+            int line = tree.GetLineSpan(token.Span).StartLinePosition.Line - offset;
+            if ((uint)line >= (uint)lines.Count) continue;
+            (perLine[line] ??= new List<SyntaxToken>()).Add(token);
+        }
+
+        int depth = 0;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var tokens = perLine[i];
+            int leadingClose = 0;
+            if (tokens is not null)
+            {
+                foreach (var token in tokens)
+                {
+                    if (token.IsKind(SyntaxKind.CloseBraceToken)) leadingClose++;
+                    else break;
+                }
+            }
+            floors[i] = Math.Max(0, depth - leadingClose);
+
+            if (tokens is null) continue;
+            foreach (var token in tokens)
+                depth += token.IsKind(SyntaxKind.OpenBraceToken) ? 1 : -1;
+            depth = Math.Max(0, depth);
+        }
+
+        return floors;
+    }
+
+    /// <summary>Wraps body lines in syntactically valid C# so the lexer sees real nesting.</summary>
+    private static (string Text, int Offset) WrapForParse(IReadOnlyList<string> lines, int levels)
+    {
+        string body = string.Join("\n", lines);
+        return levels >= 2
+            ? ($"class {WrapperName}\n{{\n    void M()\n    {{\n{body}\n    }}\n}}\n", 4)
+            : ($"class {WrapperName}\n{{\n{body}\n}}\n", 2);
+    }
+
+    private static string Pad(string unit, int level) =>
+        level <= 0 ? "" : string.Concat(Enumerable.Repeat(unit, level));
+
+    /// <summary>Marks every line that belongs to a multi-line string literal.</summary>
+    private static bool[] MarkMultilineStringLines(IReadOnlyList<string> lines, int levels)
+    {
+        var keep = new bool[lines.Count];
+        if (lines.Count == 0) return keep;
+
+        var (text, offset) = WrapForParse(lines, levels);
+        var tree = CSharpSyntaxTree.ParseText(text);
+        var lineStarts = tree.GetText().Lines.Select(l => l.Start).ToArray();
+
+        foreach (var token in tree.GetRoot().DescendantTokens())
+        {
+            if (token.Text.IndexOfAny(['\n', '\r']) < 0) continue;
+
+            var span = tree.GetLineSpan(token.Span);
+            int start = span.StartLinePosition.Line - offset;
+            int end = Math.Min(span.EndLinePosition.Line - offset, lines.Count - 1);
+            if (start < 0 || start >= lines.Count || end < start) continue;
+
+            int from = start + 1;
+            // If the literal starts at the first non-whitespace on its line,
+            // the whole line is content rather than code.
+            int absoluteStart = span.StartLinePosition.Line;
+            if (absoluteStart < lineStarts.Length &&
+                string.IsNullOrWhiteSpace(text[lineStarts[absoluteStart]..token.SpanStart]))
+                from = start;
+
+            for (int i = from; i <= end; i++) keep[i] = true;
+        }
+
+        return keep;
     }
 }

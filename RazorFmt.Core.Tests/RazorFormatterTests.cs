@@ -628,6 +628,93 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void PreservesMultilineStringContentInCodeBlock()
+    {
+        const string input =
+            "@code {\n" +
+            "private static string Html() => $@\"\n" +
+            "<!doctype html>\n" +
+            "<body>\n" +
+            "  <p>@value</p>\n" +
+            "</body>\";\n" +
+            "private int x=1;\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private static string Html() => $@\"\n" +
+            "<!doctype html>\n" +
+            "<body>\n" +
+            "  <p>@value</p>\n" +
+            "</body>\";\n" +
+            "    private int x = 1;\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsCollectionInitializerInsideCodeBlock()
+    {
+        const string input =
+            "@code {\n" +
+            "private List<int> X = new List<int>()\n" +
+            "{\n" +
+            "1,\n" +
+            "2\n" +
+            "};\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private List<int> X = new List<int>()\n" +
+            "    {\n" +
+            "        1,\n" +
+            "        2\n" +
+            "    };\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void KeepsUnbracedBodiesAndSwitchArmsIndented()
+    {
+        const string input =
+            "@code {\n" +
+            "    private void M()\n" +
+            "    {\n" +
+            "        if (_ok)\n" +
+            "            _a = 1;\n" +
+            "        else\n" +
+            "            _b = 2;\n" +
+            "    }\n" +
+            "\n" +
+            "    private string Label =>\n" +
+            "        _state switch\n" +
+            "    {\n" +
+            "        State.A =>\n" +
+            "            \"A\",\n" +
+            "        _ =>\n" +
+            "            \"B\"\n" +
+            "    };\n" +
+            "}\n";
+        Assert.Equal(input, F(input));
+        Assert.Equal(input, F(F(input)));
+    }
+
+    [Fact]
+    public void PreservesCodeBlockWithRazorTemplate()
+    {
+        const string input =
+            "@code {\n" +
+            "    private RenderFragment Content => @<div>\n" +
+            "        <span>x</span>\n" +
+            "    </div>;\n" +
+            "}\n";
+        Assert.Equal(input, F(input));
+        Assert.Equal(input, F(F(input)));
+    }
+
+    [Fact]
     public void FormatsPureCSharpRazorCodeBlockWithRoslyn()
     {
         var input = "@{\nvar x=1;\nif(x>0){x++;}\n}\n<p>after</p>\n";

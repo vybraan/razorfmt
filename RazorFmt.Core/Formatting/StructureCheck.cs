@@ -117,10 +117,20 @@ internal static class StructureCheck
                     braces.Push(line + 1);
             }
 
-            // Markup can have several tags per line. Only scan lines which start
-            // as markup, plus a pending multiline opening tag.
-            if (pending is null && !text.StartsWith('<')) continue;
-            string markup = pending is null ? text : pending + "\n" + text;
+            // Markup can have several tags per line. Scan markup lines, Razor
+            // block lines with inline markup, template lines, and pending tags.
+            bool template = text.Contains("@<", StringComparison.Ordinal);
+            if (pending is null && !text.StartsWith('<') && !RazorHeaders.StartsBlock(text) && !template) continue;
+            string scan = text;
+            if (RazorHeaders.TryFindStart(text, out _, out int scanOpen))
+            {
+                int scanClose = CSharpBlockFormatter.FindMatchingParen(text, scanOpen);
+                if (scanClose > scanOpen)
+                    scan = text[..scanOpen] +
+                        new string(' ', scanClose + 1 - scanOpen) +
+                        text[(scanClose + 1)..];
+            }
+            string markup = pending is null ? scan : pending + "\n" + scan;
             int startLine = pending is null ? line + 1 : pendingLine;
             pending = null;
             var expressions = RazorExpressions.FindSpans(markup);
@@ -160,9 +170,10 @@ internal static class StructureCheck
                 string name = markup[nameAt..endName];
 
                 // A '<' glued to text is a C# generic (List<Item>) unless the
-                // same line also closes it (hello<span>x</span>).
+                // same line also closes it (hello<span>x</span>). "@<tag>" is a
+                // Razor template start.
                 char prev = lt > 0 ? markup[lt - 1] : '\0';
-                bool openingStart = lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
+                bool openingStart = lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=' or '@';
                 if (!closing && !openingStart &&
                     markup.IndexOf("</" + name, endName, StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -170,7 +181,7 @@ internal static class StructureCheck
                     continue;
                 }
 
-                int gt = TagEnd(markup, endName);
+                int gt = TagEnd(markup, endName, expressions);
                 if (gt < 0)
                 {
                     pending = markup[lt..];
@@ -178,6 +189,12 @@ internal static class StructureCheck
                     break;
                 }
                 pos = gt + 1;
+
+                // <text> is a Razor pseudo-element: it emits its children and
+                // has no markup nesting of its own.
+                if (string.Equals(name, "text", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 if (closing)
                 {
                     if (OptionalEndTags.Contains(name)) continue;
@@ -236,11 +253,24 @@ internal static class StructureCheck
          (text.EndsWith('{') &&
           (text[0] == '@' || text[0] == '}' || RazorHeaders.StartsBlock(text))));
 
-    private static int TagEnd(string text, int from)
+    private static int TagEnd(
+        string text,
+        int from,
+        IReadOnlyList<(int Start, int End)> expressions)
     {
+        int span = 0;
         char quote = '\0';
         for (int i = from; i < text.Length; i++)
         {
+            // C# inside a Razor expression is opaque: its quotes and '>' do
+            // not close the tag.
+            while (span < expressions.Count && expressions[span].End < i) span++;
+            if (span < expressions.Count && i >= expressions[span].Start && i <= expressions[span].End)
+            {
+                i = expressions[span].End;
+                continue;
+            }
+
             char c = text[i];
             if (quote != '\0') { if (c == quote) quote = '\0'; }
             else if (c is '\'' or '"') quote = c;

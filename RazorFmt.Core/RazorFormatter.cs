@@ -87,12 +87,23 @@ public sealed class RazorFormatter : IRazorFormatter
             if (blocks.TryGetValue(i, out var block))
             {
                 pendingSwitch = false;
+                if (block.Preserve)
+                {
+                    for (int l = i; l <= block.CloseLine; l++) output.Add(lines[l]);
+                    i = block.CloseLine + 1;
+                    continue;
+                }
                 int depth = Depth();
                 for (int l = i; l < block.BraceLine; l++)
                     output.Add(Pad(padUnit, depth) + lines[l].Trim());
                 output.Add(Pad(padUnit, depth) + block.OpenText);
-                foreach (var bodyLine in block.Body)
-                    output.Add(bodyLine.Length == 0 ? "" : Pad(padUnit, depth + 1) + bodyLine);
+                for (int b = 0; b < block.Body.Count; b++)
+                {
+                    string bodyLine = block.Body[b];
+                    if (bodyLine.Length == 0) { output.Add(""); continue; }
+                    bool keep = b < block.KeepIndent.Count && block.KeepIndent[b];
+                    output.Add((keep ? "" : Pad(padUnit, depth + 1)) + bodyLine);
+                }
                 output.Add(Pad(padUnit, depth) + "}");
                 i = block.CloseLine + 1;
                 continue;
@@ -473,8 +484,9 @@ public sealed class RazorFormatter : IRazorFormatter
             if (!LooksLikeMarkup(name)) { i = lt + 1; continue; }
 
             // A '<' glued to text is a C# generic (List<Item>) unless the same
-            // line also closes it (hello<span>x</span>).
-            bool nameStart = close || lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=';
+            // line also closes it (hello<span>x</span>). "@<tag>" is a Razor
+            // template start.
+            bool nameStart = close || lt == 0 || char.IsWhiteSpace(prev) || prev is '>' or '"' or '\'' or '=' or '@';
             if (!nameStart &&
                 s.IndexOf("</" + name, nameStart2 + name.Length, StringComparison.OrdinalIgnoreCase) < 0)
             {
@@ -640,14 +652,8 @@ public sealed class RazorFormatter : IRazorFormatter
 
     private static int FindTagEnd(string s, int from, char quote)
     {
-        for (int j = from; j < s.Length; j++)
-        {
-            char c = s[j];
-            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
-            if (c is '"' or '\'') { quote = c; continue; }
-            if (c == '>') return j;
-        }
-        return -1;
+        var expressions = RazorExpressions.FindSpans(s);
+        return FindTagEnd(s, from, ref quote, expressions);
     }
 
     /// <summary>
@@ -656,8 +662,28 @@ public sealed class RazorFormatter : IRazorFormatter
     /// </summary>
     private static int FindTagEnd(string s, int from, ref char quote)
     {
+        var expressions = RazorExpressions.FindSpans(s);
+        return FindTagEnd(s, from, ref quote, expressions);
+    }
+
+    private static int FindTagEnd(
+        string s,
+        int from,
+        ref char quote,
+        IReadOnlyList<(int Start, int End)> expressions)
+    {
+        int span = 0;
         for (int j = from; j < s.Length; j++)
         {
+            // C# inside a Razor expression is opaque: its quotes and '>' do
+            // not affect the tag.
+            while (span < expressions.Count && expressions[span].End < j) span++;
+            if (span < expressions.Count && j >= expressions[span].Start && j <= expressions[span].End)
+            {
+                j = expressions[span].End;
+                continue;
+            }
+
             char c = s[j];
             if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
             if (c is '"' or '\'') { quote = c; continue; }
