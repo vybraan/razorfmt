@@ -632,6 +632,44 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void FormatsAttributeDirective()
+    {
+        const string input = "@attribute [Authorize(Roles=\"Admin,User\",Policy=\"X\")]\n";
+        const string expected = "@attribute [Authorize(Roles = \"Admin,User\", Policy = \"X\")]\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsImplementsAndInheritsDirectives()
+    {
+        const string input = "@implements IDisposable,IFoo\n@inherits ComponentBase\n";
+        const string expected = "@implements IDisposable, IFoo\n@inherits ComponentBase\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsTypeParameterDirective()
+    {
+        const string input = "@typeparam TItem:IComparable<TItem>\n@typeparam TKey:class,new()\n";
+        const string expected = "@typeparam TItem : IComparable<TItem>\n@typeparam TKey : class, new()\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void LeavesUnsupportedDirectiveShapesAlone()
+    {
+        const string input =
+            "@attribute [A] [B]\n" +
+            "@typeparam T :\n" +
+            "@implements\n" +
+            "@inherits Base // comment\n";
+        Assert.Equal(input, F(input));
+    }
+
+    [Fact]
     public void IndentsTextPseudoElementAndKeepsFollowingCodeAligned()
     {
         const string input = "<div>\n<text>\n<span>x</span>\n</text>\n</div>\n@if (ok)\n{\n<p>y</p>\n}\n";

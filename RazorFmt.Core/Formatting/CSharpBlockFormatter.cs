@@ -77,6 +77,13 @@ internal sealed class CSharpBlockFormatter
         return formatted;
     }
 
+    /// <summary>Formats a parsed C# syntax node and returns its single-line text.</summary>
+    public string? FormatNode(SyntaxNode node, FormatterOptions options)
+    {
+        string formatted = Formatter.Format(node, _workspace, FormatOptions(options)).ToFullString().Trim();
+        return formatted.Length == 0 ? null : formatted;
+    }
+
     private const string StatementsBegin = "// __RAZORFMT_STATEMENTS_BEGIN__";
     private const string StatementsEnd = "// __RAZORFMT_STATEMENTS_END__";
 

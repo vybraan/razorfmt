@@ -762,6 +762,7 @@ public sealed class RazorFormatter : IRazorFormatter
             // Format the C# condition inside @if/@foreach/@for/etc. with Roslyn.
             // The Razor keyword, braces and trailing content stay untouched.
             string display = RazorHeaders.Format(trimmed, _csharp, options) ?? trimmed;
+            display = RazorDirectives.Format(display, _csharp, options) ?? display;
 
             // Explicit @( ... ) expressions in text and attributes are C# too.
             // Header lines are skipped: the expression may contain "@(" in a
