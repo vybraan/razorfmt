@@ -132,6 +132,28 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void FailedWriteLeavesOriginalUntouched()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string root = NewDirectory();
+        try
+        {
+            const string source = "<div>\n<p>x</p>\n</div>\n";
+            string file = Write(root, "Page.razor", source);
+            using (var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var result = Run("--write", file);
+                Assert.NotEqual(0, result.ExitCode);
+            }
+
+            Assert.Equal(source, File.ReadAllText(file));
+            Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WritePreservesBomAndTheFilesLineEndings()
     {
         string root = NewDirectory();
