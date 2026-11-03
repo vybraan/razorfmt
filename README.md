@@ -31,7 +31,7 @@ Directories are scanned recursively for `.razor` and `.cshtml` files. A file is 
 - Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.
 - `--split-tags` handles markup lines and inline Razor blocks; it does not split C# statements inside `@code` blocks.
 - Splitting tags can add whitespace between inline elements; the option is off by default.
-- `--wrap-attributes` only wraps a tag when it is the whole line. Tags followed by text or child markup are left alone.
+- `--wrap-attributes` wraps the opening tag and keeps any trailing text or child markup on the last attribute line.
 - `--split-code` uses Roslyn's normalized layout and can compact some existing multi-line expressions.
 - Attribute continuation lines are normalized to one indent level instead of preserving manual alignment.
 

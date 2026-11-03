@@ -119,12 +119,31 @@ public class RazorFormatterTests
     }
 
     [Fact]
-    public void WrapAttributesLeavesTagWithContentAlone()
+    public void WrapAttributesWrapsTagWithContent()
     {
         const string input =
             "<FluentStack Orientation=\"Orientation.Vertical\" VerticalGap=\"12\" Style=\"padding:12px;\">x</FluentStack>\n";
+        const string expected =
+            "<FluentStack Orientation=\"Orientation.Vertical\"\n" +
+            "    VerticalGap=\"12\"\n" +
+            "    Style=\"padding:12px;\">x</FluentStack>\n";
         var options = new FormatterOptions { WrapAttributes = true, MaxLineLength = 20 };
-        Assert.Equal(input, F(input, options));
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void WrapAttributesWrapsTagWithChildMarkup()
+    {
+        const string input =
+            "<div class=\"panel\" data-x=\"123\" title=\"hello\"><span>x</span></div>\n";
+        const string expected =
+            "<div class=\"panel\"\n" +
+            "    data-x=\"123\"\n" +
+            "    title=\"hello\"><span>x</span></div>\n";
+        var options = new FormatterOptions { WrapAttributes = true, MaxLineLength = 20 };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
     }
 
     [Fact]

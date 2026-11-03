@@ -330,9 +330,7 @@ public sealed class RazorFormatter : IRazorFormatter
         string trimmed = line.TrimStart();
         if (!trimmed.StartsWith('<') ||
             trimmed.StartsWith("</", StringComparison.Ordinal) ||
-            trimmed.Contains("<!--", StringComparison.Ordinal) ||
-            line.Contains("><", StringComparison.Ordinal) ||
-            !trimmed.EndsWith('>'))
+            trimmed.Contains("<!--", StringComparison.Ordinal))
             return null;
 
         int indent = line.Length - trimmed.Length;
@@ -341,7 +339,7 @@ public sealed class RazorFormatter : IRazorFormatter
         if (nameEnd <= nameStart) return null;
 
         int gt = FindTagEnd(line, nameEnd);
-        if (gt < 0 || line[(gt + 1)..].Trim().Length != 0) return null;
+        if (gt < 0) return null;
 
         bool selfClosing = gt > 0 && line[gt - 1] == '/';
         int attributeEnd = selfClosing ? gt - 1 : gt;
@@ -359,8 +357,9 @@ public sealed class RazorFormatter : IRazorFormatter
         for (int i = 1; i < attributes.Count - 1; i++)
             parts.Add($"{prefix}{unit}{attributes[i]}");
 
+        string suffix = line[(gt + 1)..];
         string end = selfClosing ? " />" : ">";
-        parts.Add($"{prefix}{unit}{attributes[^1]}{end}");
+        parts.Add($"{prefix}{unit}{attributes[^1]}{end}{suffix}");
         return parts;
     }
 
