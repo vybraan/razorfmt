@@ -25,4 +25,10 @@ public sealed record FormatterOptions
     /// Opt-in because it can introduce whitespace between inline elements.
     /// </summary>
     public bool SplitTags { get; init; }
+
+    /// <summary>Wrap long single-tag lines so each attribute gets its own line.</summary>
+    public bool WrapAttributes { get; init; }
+
+    /// <summary>Lines longer than this are wrapped when <see cref="WrapAttributes"/> is set.</summary>
+    public int MaxLineLength { get; init; } = 120;
 }

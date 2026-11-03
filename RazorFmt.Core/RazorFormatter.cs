@@ -24,13 +24,29 @@ public sealed class RazorFormatter : IRazorFormatter
     {
         options ??= new FormatterOptions();
         var result = FormatCore(source, options);
-        if (!result.Success || !options.SplitTags) return result;
+        if (!result.Success) return result;
 
-        string split = SplitTagLines(result.FormattedText, options);
-        if (split == result.FormattedText) return result;
+        if (options.SplitTags)
+        {
+            string split = SplitTagLines(result.FormattedText, options);
+            if (split != result.FormattedText)
+            {
+                var second = FormatCore(split, options with { SplitTags = false });
+                if (second.Success) result = second;
+            }
+        }
 
-        var second = FormatCore(split, options with { SplitTags = false });
-        return second.Success ? second : result;
+        if (options.WrapAttributes)
+        {
+            string wrapped = WrapAttributeLines(result.FormattedText, options);
+            if (wrapped != result.FormattedText)
+            {
+                var second = FormatCore(wrapped, options with { SplitTags = false, WrapAttributes = false });
+                if (second.Success) result = second;
+            }
+        }
+
+        return result;
     }
 
     private FormattingResult FormatCore(string source, FormatterOptions options)
@@ -75,19 +91,12 @@ public sealed class RazorFormatter : IRazorFormatter
     private string SplitTagLines(string text, FormatterOptions options)
     {
         var lines = NormalizeNewlines(text).Split('\n');
-        var diagnostics = new List<FormatterDiagnostic>();
-        var blocks = CodeBlocks.Find(lines, _csharp, options, diagnostics);
-        var raw = CodeBlocks.FindRawLines(lines);
-        var comments = RazorExpressions.CommentLines(lines);
-        var skip = new bool[lines.Length];
-        foreach (var block in blocks)
-            for (int i = block.OpenLine; i <= block.CloseLine && i < skip.Length; i++)
-                skip[i] = true;
+        var skip = SkippedLines(lines, options);
 
         var output = new List<string>(lines.Length + 16);
         for (int i = 0; i < lines.Length; i++)
         {
-            if (skip[i] || raw[i] || comments[i])
+            if (skip[i])
             {
                 output.Add(lines[i]);
                 continue;
@@ -104,6 +113,49 @@ public sealed class RazorFormatter : IRazorFormatter
         }
 
         return string.Join("\n", output);
+    }
+
+    /// <summary>
+    /// Wraps long single-tag lines so each attribute gets its own line. Short
+    /// tags, tags with following content, and anything inside code blocks, raw
+    /// elements, comments, or quoted values are left alone.
+    /// </summary>
+    private string WrapAttributeLines(string text, FormatterOptions options)
+    {
+        var lines = NormalizeNewlines(text).Split('\n');
+        var skip = SkippedLines(lines, options);
+        var output = new List<string>(lines.Length + 16);
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (skip[i] || lines[i].Length <= options.MaxLineLength)
+            {
+                output.Add(lines[i]);
+                continue;
+            }
+
+            var parts = WrapAttributeLine(lines[i], options);
+            if (parts is null) output.Add(lines[i]);
+            else output.AddRange(parts);
+        }
+
+        return string.Join("\n", output);
+    }
+
+    /// <summary>Lines that must not be changed by the tag post-passes.</summary>
+    private bool[] SkippedLines(string[] lines, FormatterOptions options)
+    {
+        var diagnostics = new List<FormatterDiagnostic>();
+        var blocks = CodeBlocks.Find(lines, _csharp, options, diagnostics);
+        var raw = CodeBlocks.FindRawLines(lines);
+        var comments = RazorExpressions.CommentLines(lines);
+        var skip = new bool[lines.Length];
+        foreach (var block in blocks)
+            for (int i = block.OpenLine; i <= block.CloseLine && i < skip.Length; i++)
+                skip[i] = true;
+        for (int i = 0; i < skip.Length; i++)
+            skip[i] |= raw[i] || comments[i];
+        return skip;
     }
 
     /// <summary>
@@ -270,6 +322,93 @@ public sealed class RazorFormatter : IRazorFormatter
         while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] is '.' or '_' or '-' or ':'))
             i++;
         return i;
+    }
+
+    /// <summary>Wraps one long tag with two or more attributes onto several lines.</summary>
+    private static List<string>? WrapAttributeLine(string line, FormatterOptions options)
+    {
+        string trimmed = line.TrimStart();
+        if (!trimmed.StartsWith('<') ||
+            trimmed.StartsWith("</", StringComparison.Ordinal) ||
+            trimmed.Contains("<!--", StringComparison.Ordinal) ||
+            line.Contains("><", StringComparison.Ordinal) ||
+            !trimmed.EndsWith('>'))
+            return null;
+
+        int indent = line.Length - trimmed.Length;
+        int nameStart = indent + 1;
+        int nameEnd = ReadTagNameEnd(line, nameStart);
+        if (nameEnd <= nameStart) return null;
+
+        int gt = FindTagEnd(line, nameEnd);
+        if (gt < 0 || line[(gt + 1)..].Trim().Length != 0) return null;
+
+        bool selfClosing = gt > 0 && line[gt - 1] == '/';
+        int attributeEnd = selfClosing ? gt - 1 : gt;
+        var attributes = SplitAttributes(line[nameEnd..attributeEnd]);
+        if (attributes is null || attributes.Count < 2) return null;
+
+        string unit = options.UseTabs ? "\t" : new string(' ', Math.Max(1, options.IndentSize));
+        string prefix = line[..indent];
+        string name = line[indent..nameEnd];
+        var parts = new List<string>(attributes.Count + 1)
+        {
+            $"{prefix}{name} {attributes[0]}"
+        };
+
+        for (int i = 1; i < attributes.Count - 1; i++)
+            parts.Add($"{prefix}{unit}{attributes[i]}");
+
+        string end = selfClosing ? " />" : ">";
+        parts.Add($"{prefix}{unit}{attributes[^1]}{end}");
+        return parts;
+    }
+
+    /// <summary>Splits the attribute text of a tag on whitespace outside quotes and expressions.</summary>
+    private static List<string>? SplitAttributes(string text)
+    {
+        string value = text.Trim();
+        if (value.Length == 0) return null;
+
+        var spans = RazorExpressions.FindSpans(value);
+        var result = new List<string>();
+        int span = 0, start = 0;
+        char quote = '\0';
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            while (span < spans.Count && spans[span].End < i) span++;
+            if (span < spans.Count && i >= spans[span].Start && i <= spans[span].End)
+            {
+                i = spans[span].End;
+                continue;
+            }
+
+            char c = value[i];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+            if (c is '"' or '\'')
+            {
+                quote = c;
+                continue;
+            }
+            if (char.IsWhiteSpace(c))
+            {
+                if (i > start)
+                {
+                    string attribute = value[start..i].Trim();
+                    if (attribute.Length > 0) result.Add(attribute);
+                }
+                start = i + 1;
+            }
+        }
+
+        string tail = value[start..].Trim();
+        if (tail.Length > 0) result.Add(tail);
+        return result.Count > 0 ? result : null;
     }
 
     /// <summary>

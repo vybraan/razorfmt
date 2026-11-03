@@ -18,12 +18,15 @@ Options:
       --no-csharp        Do not run Roslyn over @code / @functions bodies.
       --keep-blanks      Do not collapse runs of blank lines.
       --split-tags       Put adjacent tags on separate lines (may add inline whitespace).
+      --wrap-attributes  Put each attribute of a long tag on its own line.
+      --max-line-length <N>  Wrap tags longer than N columns (default 120).
   -h, --help             Show this help.
       --version          Show the version.
 """;
 
-bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false;
+bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false;
 int? indentSize = null;
+int maxLineLength = 120;
 var paths = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
@@ -37,6 +40,15 @@ for (int i = 0; i < args.Length; i++)
         case "--no-csharp": csharp = false; break;
         case "--keep-blanks": blanks = false; break;
         case "--split-tags": splitTags = true; break;
+        case "--wrap-attributes": wrapAttributes = true; break;
+        case "--max-line-length":
+            if (++i >= args.Length || !int.TryParse(args[i], out int max) || max < 1)
+            {
+                Console.Error.WriteLine("razorfmt: --max-line-length needs a positive integer");
+                return 2;
+            }
+            maxLineLength = max;
+            break;
         case "--indent-size":
             if (++i >= args.Length || !int.TryParse(args[i], out int size) || size < 1)
             {
@@ -80,6 +92,8 @@ FormatterOptions Options(FormatterOptions basis) => basis with
     FormatCSharp = csharp,
     NormalizeBlankLines = blanks,
     SplitTags = splitTags || basis.SplitTags,
+    WrapAttributes = wrapAttributes || basis.WrapAttributes,
+    MaxLineLength = maxLineLength,
 };
 
 if (paths.Count == 0)

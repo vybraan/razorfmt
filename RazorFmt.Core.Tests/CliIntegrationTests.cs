@@ -97,6 +97,26 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void WrapAttributesOptionWrapsLongTags()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string source =
+                "<FluentButton Appearance=\"ButtonAppearance.Primary\" Disabled=\"@_busy\" OnClick=\"SaveAsync\" />\n";
+            const string expected =
+                "<FluentButton Appearance=\"ButtonAppearance.Primary\"\n" +
+                "    Disabled=\"@_busy\"\n" +
+                "    OnClick=\"SaveAsync\" />\n";
+            string file = Write(root, "Page.razor", source);
+            var result = Run("--write", "--wrap-attributes", "--max-line-length", "40", file);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(expected, File.ReadAllText(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WritePreservesBomAndTheFilesLineEndings()
     {
         string root = NewDirectory();

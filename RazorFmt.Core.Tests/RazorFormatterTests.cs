@@ -92,6 +92,42 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void WrapAttributesWrapsLongTag()
+    {
+        const string input =
+            "<FluentButton Appearance=\"ButtonAppearance.Primary\" Disabled=\"@_busy\" OnClick=\"SaveAsync\" />\n";
+        const string expected =
+            "<FluentButton Appearance=\"ButtonAppearance.Primary\"\n" +
+            "    Disabled=\"@_busy\"\n" +
+            "    OnClick=\"SaveAsync\" />\n";
+        var options = new FormatterOptions { WrapAttributes = true, MaxLineLength = 40 };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void WrapAttributesHandlesSelfClosingTag()
+    {
+        const string input =
+            "<FluentIcon Value=\"@(new Icons.Regular.Size20.Add())\" Color=\"Color.Default\" />\n";
+        const string expected =
+            "<FluentIcon Value=\"@(new Icons.Regular.Size20.Add())\"\n" +
+            "    Color=\"Color.Default\" />\n";
+        var options = new FormatterOptions { WrapAttributes = true, MaxLineLength = 40 };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void WrapAttributesLeavesTagWithContentAlone()
+    {
+        const string input =
+            "<FluentStack Orientation=\"Orientation.Vertical\" VerticalGap=\"12\" Style=\"padding:12px;\">x</FluentStack>\n";
+        var options = new FormatterOptions { WrapAttributes = true, MaxLineLength = 20 };
+        Assert.Equal(input, F(input, options));
+    }
+
+    [Fact]
     public void IndentsRazorIfBlock()
     {
         var input = "@if (ok)\n{\n<p>yes</p>\n}\n";
