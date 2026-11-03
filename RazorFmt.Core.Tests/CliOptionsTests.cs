@@ -39,6 +39,27 @@ public class CliOptionsTests
     }
 
     [Fact]
+    public void EditorConfigReadsFormatterOptions()
+    {
+        using var fixture = new TempTree();
+        fixture.Write(".editorconfig", "root = true\n[*.razor]\nmax_line_length = 80\nrazorfmt_split_tags = true\nrazorfmt_wrap_attributes = true\nrazorfmt_split_code = true\n[*.cshtml]\nmax_line_length = off\n");
+        var razor = fixture.Write("Page.razor", "<p>x</p>");
+        var cshtml = fixture.Write("Page.cshtml", "<p>x</p>");
+
+        var options = EditorConfig.ForFile(razor, "<p>x</p>");
+        Assert.Equal(80, options.MaxLineLength);
+        Assert.True(options.SplitTags);
+        Assert.True(options.WrapAttributes);
+        Assert.True(options.SplitCode);
+
+        var off = EditorConfig.ForFile(cshtml, "<p>x</p>");
+        Assert.Equal(int.MaxValue, off.MaxLineLength);
+        Assert.False(off.SplitTags);
+        Assert.False(off.WrapAttributes);
+        Assert.False(off.SplitCode);
+    }
+
+    [Fact]
     public void EditorConfigDoesNotApplyCSharpSectionsToRazor()
     {
         using var fixture = new TempTree();

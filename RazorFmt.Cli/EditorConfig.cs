@@ -57,11 +57,32 @@ internal static class EditorConfig
                 _ => SourceText.DetectNewLine(text),
             }
             : SourceText.DetectNewLine(text);
-        return new FormatterOptions { IndentSize = size, UseTabs = tabs, NewLine = newLine };
+        return new FormatterOptions
+        {
+            IndentSize = size,
+            UseTabs = tabs,
+            NewLine = newLine,
+            MaxLineLength = ParseMaxLineLength(values, 120),
+            SplitTags = ParseBool(values, "razorfmt_split_tags", false),
+            WrapAttributes = ParseBool(values, "razorfmt_wrap_attributes", false),
+            SplitCode = ParseBool(values, "razorfmt_split_code", false),
+        };
     }
 
     private static int ParsePositive(Dictionary<string, string> values, string key, int fallback) =>
         values.TryGetValue(key, out var value) && int.TryParse(value, out int n) && n > 0 ? n : fallback;
+
+    private static int ParseMaxLineLength(Dictionary<string, string> values, int fallback)
+    {
+        if (!values.TryGetValue("max_line_length", out var value)) return fallback;
+        if (value.Equals("off", StringComparison.OrdinalIgnoreCase)) return int.MaxValue;
+        return int.TryParse(value, out int n) && n > 0 ? n : fallback;
+    }
+
+    private static bool ParseBool(Dictionary<string, string> values, string key, bool fallback) =>
+        values.TryGetValue(key, out var value) && bool.TryParse(value, out bool result)
+            ? result
+            : fallback;
 
     private static bool Matches(string pattern, string relative)
     {

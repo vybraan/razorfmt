@@ -13,7 +13,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>razorfmt</ToolCommandName>
     <PackageId>RazorFmt.Cli</PackageId>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Authors>vybraan</Authors>
     <Title>RazorFmt</Title>
     <Description>Experimental formatter for Razor (.razor and .cshtml) markup and C#.</Description>

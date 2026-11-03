@@ -22,6 +22,10 @@ razorfmt --split-code .      # reflow one-line C# statements and methods
 
 Directories are scanned recursively for `.razor` and `.cshtml` files. A file is only rewritten when formatting succeeds; malformed or unsupported input is reported and left unchanged. Files keep their original encoding and line endings, with `.editorconfig` `end_of_line` taking precedence.
 
+## Configuration
+
+`.editorconfig` supports `max_line_length`, `razorfmt_split_tags`, `razorfmt_wrap_attributes`, and `razorfmt_split_code`. Command-line flags override them; use `--no-split-tags`, `--no-wrap-attributes`, or `--no-split-code` to turn a setting off for one run.
+
 ## Known limitations
 
 - Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.

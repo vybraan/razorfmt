@@ -19,16 +19,20 @@ Options:
       --no-csharp        Do not run Roslyn over @code / @functions bodies.
       --keep-blanks      Do not collapse runs of blank lines.
       --split-tags       Put adjacent tags on separate lines (may add inline whitespace).
+      --no-split-tags    Disable split_tags from .editorconfig.
       --wrap-attributes  Put each attribute of a long tag on its own line.
+      --no-wrap-attributes  Disable wrap_attributes from .editorconfig.
       --max-line-length <N>  Wrap tags longer than N columns (default 120).
       --split-code       Reflow one-line C# statements and methods.
+      --no-split-code    Disable split_code from .editorconfig.
   -h, --help             Show this help.
       --version          Show the version.
 """;
 
-bool write = false, check = false, diff = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false, splitCode = false;
+bool write = false, check = false, diff = false, tabs = false, csharp = true, blanks = true;
+bool? splitTags = null, wrapAttributes = null, splitCode = null;
 int? indentSize = null;
-int maxLineLength = 120;
+int? maxLineLength = null;
 var paths = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
@@ -43,8 +47,11 @@ for (int i = 0; i < args.Length; i++)
         case "--no-csharp": csharp = false; break;
         case "--keep-blanks": blanks = false; break;
         case "--split-tags": splitTags = true; break;
+        case "--no-split-tags": splitTags = false; break;
         case "--wrap-attributes": wrapAttributes = true; break;
+        case "--no-wrap-attributes": wrapAttributes = false; break;
         case "--split-code": splitCode = true; break;
+        case "--no-split-code": splitCode = false; break;
         case "--max-line-length":
             if (++i >= args.Length || !int.TryParse(args[i], out int max) || max < 1)
             {
@@ -100,10 +107,10 @@ FormatterOptions Options(FormatterOptions basis) => basis with
     UseTabs = tabs || basis.UseTabs,
     FormatCSharp = csharp,
     NormalizeBlankLines = blanks,
-    SplitTags = splitTags || basis.SplitTags,
-    WrapAttributes = wrapAttributes || basis.WrapAttributes,
-    MaxLineLength = maxLineLength,
-    SplitCode = splitCode || basis.SplitCode,
+    SplitTags = splitTags ?? basis.SplitTags,
+    WrapAttributes = wrapAttributes ?? basis.WrapAttributes,
+    MaxLineLength = maxLineLength ?? basis.MaxLineLength,
+    SplitCode = splitCode ?? basis.SplitCode,
 };
 
 if (paths.Count == 0)

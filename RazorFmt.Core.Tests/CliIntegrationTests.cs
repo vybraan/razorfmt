@@ -171,6 +171,32 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void EditorConfigControlsTagSplittingAndCliCanOverrideIt()
+    {
+        string root = NewDirectory();
+        try
+        {
+            Write(root, ".editorconfig", "root = true\n[*.razor]\nrazorfmt_split_tags = true\n");
+            const string source = "<div><span>x</span><FluentButton>Go</FluentButton></div>\n";
+            string file = Write(root, "Page.razor", source);
+
+            var off = Run("--write", "--no-split-tags", file);
+            Assert.Equal(0, off.ExitCode);
+            Assert.Equal(source, File.ReadAllText(file));
+
+            var on = Run("--write", file);
+            Assert.Equal(0, on.ExitCode);
+            const string expected =
+                "<div>\n" +
+                "    <span>x</span>\n" +
+                "    <FluentButton>Go</FluentButton>\n" +
+                "</div>\n";
+            Assert.Equal(expected, File.ReadAllText(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WriteLeavesNoTemporaryFiles()
     {
         string root = NewDirectory();
