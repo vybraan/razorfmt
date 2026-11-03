@@ -31,4 +31,10 @@ public sealed record FormatterOptions
 
     /// <summary>Lines longer than this are wrapped when <see cref="WrapAttributes"/> is set.</summary>
     public int MaxLineLength { get; init; } = 120;
+
+    /// <summary>
+    /// Reflow C# blocks with Roslyn's normalized layout so one-line methods and
+    /// statements become multiple lines.
+    /// </summary>
+    public bool SplitCode { get; init; }
 }

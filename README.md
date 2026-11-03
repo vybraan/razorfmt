@@ -16,6 +16,7 @@ razorfmt --check .           # list files that would change
 razorfmt --write .           # rewrite files in place
 razorfmt --split-tags .      # also put adjacent tags on separate lines
 razorfmt --wrap-attributes . # wrap long tags, one attribute per line
+razorfmt --split-code .      # reflow one-line C# statements and methods
 ```
 
 Directories are scanned recursively for `.razor` and `.cshtml` files. A file is only rewritten when formatting succeeds; malformed or unsupported input is reported and left unchanged. Files keep their original encoding and line endings, with `.editorconfig` `end_of_line` taking precedence.
@@ -26,6 +27,7 @@ Directories are scanned recursively for `.razor` and `.cshtml` files. A file is 
 - `--split-tags` handles markup lines and inline Razor blocks; it does not split C# statements inside `@code` blocks.
 - Splitting tags can add whitespace between inline elements; the option is off by default.
 - `--wrap-attributes` only wraps a tag when it is the whole line. Tags followed by text or child markup are left alone.
+- `--split-code` uses Roslyn's normalized layout and can compact some existing multi-line expressions.
 - Attribute continuation lines are normalized to one indent level instead of preserving manual alignment.
 
 ## Safety

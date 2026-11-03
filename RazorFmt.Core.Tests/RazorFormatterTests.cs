@@ -856,6 +856,72 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void SplitCodeExpandsOneLineMethod()
+    {
+        const string input =
+            "@code {\n" +
+            "private void M(){var x=1;if(x>0){x++;}}\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private void M()\n" +
+            "    {\n" +
+            "        var x = 1;\n" +
+            "        if (x > 0)\n" +
+            "        {\n" +
+            "            x++;\n" +
+            "        }\n" +
+            "    }\n" +
+            "}\n";
+        var options = new FormatterOptions { SplitCode = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void SplitCodeExpandsPureCSharpRazorBlock()
+    {
+        const string input = "@{ var x=1; if(x>0){x++;} }\n";
+        const string expected =
+            "@{\n" +
+            "    var x = 1;\n" +
+            "    if (x > 0)\n" +
+            "    {\n" +
+            "        x++;\n" +
+            "    }\n" +
+            "}\n";
+        var options = new FormatterOptions { SplitCode = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void SplitCodePreservesMultilineStringContent()
+    {
+        const string input =
+            "@code {\n" +
+            "private static string Html() => $@\"\n" +
+            "<!doctype html>\n" +
+            "<body>\n" +
+            "  <p>@value</p>\n" +
+            "</body>\";\n" +
+            "private int x=1;\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private static string Html() => $@\"\n" +
+            "<!doctype html>\n" +
+            "<body>\n" +
+            "  <p>@value</p>\n" +
+            "</body>\";\n" +
+            "    private int x = 1;\n" +
+            "}\n";
+        var options = new FormatterOptions { SplitCode = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
     public void LeavesMixedRazorCodeBlockAlone()
     {
         const string input = "@{\nvar x=1;\n<p>@x</p>\n}\n";

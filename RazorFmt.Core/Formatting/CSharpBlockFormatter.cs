@@ -35,7 +35,9 @@ internal sealed class CSharpBlockFormatter
             return null;
 
         var root = tree.GetRoot();
-        var formatted = Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
+        var formatted = options.SplitCode
+            ? NormalizeCSharp(root, options)
+            : Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
         return NormalizeBody(ExtractBody(formatted), options, levels: 1);
     }
 
@@ -94,7 +96,9 @@ internal sealed class CSharpBlockFormatter
         if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error)) return null;
 
         var root = tree.GetRoot();
-        var formatted = Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
+        var formatted = options.SplitCode
+            ? NormalizeCSharp(root, options)
+            : Formatter.Format(root, _workspace, FormatOptions(options)).ToFullString();
 
         var lines = ExtractMarkedBody(formatted);
         if (lines is null) return null;
@@ -127,6 +131,21 @@ internal sealed class CSharpBlockFormatter
             .WithChangedOption(FormattingOptions.TabSize, LanguageNames.CSharp, options.IndentSize)
             .WithChangedOption(FormattingOptions.IndentationSize, LanguageNames.CSharp, options.IndentSize)
             .WithChangedOption(FormattingOptions.NewLine, LanguageNames.CSharp, "\n");
+
+    private static string IndentUnit(FormatterOptions options) =>
+        options.UseTabs ? "\t" : new string(' ', Math.Max(1, options.IndentSize));
+
+    /// <summary>
+    /// Normalizes twice because the first pass can leave spacing around a
+    /// trailing comment that the second pass fixes.
+    /// </summary>
+    private static string NormalizeCSharp(SyntaxNode root, FormatterOptions options)
+    {
+        string unit = IndentUnit(options);
+        string once = root.NormalizeWhitespace(unit, "\n").ToFullString();
+        return CSharpSyntaxTree.ParseText(once).GetRoot()
+            .NormalizeWhitespace(unit, "\n").ToFullString();
+    }
 
     /// <summary>
     /// Finds the <c>)</c> matching the <c>(</c> at <paramref name="open"/>. Uses

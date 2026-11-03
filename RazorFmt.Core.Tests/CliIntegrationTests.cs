@@ -117,6 +117,28 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void SplitCodeOptionExpandsOneLineMethod()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string source = "@code {\nprivate void M(){var x=1;}\n}\n";
+            const string expected =
+                "@code {\n" +
+                "    private void M()\n" +
+                "    {\n" +
+                "        var x = 1;\n" +
+                "    }\n" +
+                "}\n";
+            string file = Write(root, "Page.razor", source);
+            var result = Run("--write", "--split-code", file);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(expected, File.ReadAllText(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WriteLeavesNoTemporaryFiles()
     {
         string root = NewDirectory();

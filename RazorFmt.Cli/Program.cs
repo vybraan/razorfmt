@@ -20,11 +20,12 @@ Options:
       --split-tags       Put adjacent tags on separate lines (may add inline whitespace).
       --wrap-attributes  Put each attribute of a long tag on its own line.
       --max-line-length <N>  Wrap tags longer than N columns (default 120).
+      --split-code       Reflow one-line C# statements and methods.
   -h, --help             Show this help.
       --version          Show the version.
 """;
 
-bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false;
+bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false, splitCode = false;
 int? indentSize = null;
 int maxLineLength = 120;
 var paths = new List<string>();
@@ -41,6 +42,7 @@ for (int i = 0; i < args.Length; i++)
         case "--keep-blanks": blanks = false; break;
         case "--split-tags": splitTags = true; break;
         case "--wrap-attributes": wrapAttributes = true; break;
+        case "--split-code": splitCode = true; break;
         case "--max-line-length":
             if (++i >= args.Length || !int.TryParse(args[i], out int max) || max < 1)
             {
@@ -94,6 +96,7 @@ FormatterOptions Options(FormatterOptions basis) => basis with
     SplitTags = splitTags || basis.SplitTags,
     WrapAttributes = wrapAttributes || basis.WrapAttributes,
     MaxLineLength = maxLineLength,
+    SplitCode = splitCode || basis.SplitCode,
 };
 
 if (paths.Count == 0)
