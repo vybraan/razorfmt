@@ -715,6 +715,27 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void FormatsMarkupInsideRazorTemplateBlock()
+    {
+        const string input =
+            "@{\n" +
+            "RenderFragment content = @<div>\n" +
+            "<span class=\"x\"\n" +
+            "    Title=\"y\">text</span>\n" +
+            "</div>;\n" +
+            "}\n";
+        const string expected =
+            "@{\n" +
+            "    RenderFragment content = @<div>\n" +
+            "        <span class=\"x\"\n" +
+            "            Title=\"y\">text</span>\n" +
+            "    </div>;\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
     public void FormatsPureCSharpRazorCodeBlockWithRoslyn()
     {
         var input = "@{\nvar x=1;\nif(x>0){x++;}\n}\n<p>after</p>\n";

@@ -72,10 +72,11 @@ internal static class CodeBlocks
 
             var bodyText = text[(openOffset + 1)..closeOffset];
 
-            // Bodies may contain Razor templates (@<div> ... </div>), which are
-            // not C#. Roslyn cannot format those; keep the block as written
-            // rather than letting it rewrite or drop the template.
-            if (bodyText.Contains("@<", StringComparison.Ordinal))
+            // @code bodies may contain Razor templates (@<div> ... </div>),
+            // which are not C#. Roslyn cannot format those; keep the directive
+            // block as written. A mixed @{ ... } block falls through to the
+            // normal line indenter, which can still indent its markup.
+            if (isDirective && bodyText.Contains("@<", StringComparison.Ordinal))
             {
                 result.Add(new CodeBlock(
                     i, braceLine, closeLine,
