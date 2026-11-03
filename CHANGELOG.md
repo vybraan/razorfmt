@@ -12,7 +12,13 @@ All notable changes to RazorFmt are documented here. The format follows
 - VS Code extension for formatting `.razor` and `.cshtml` files on demand or
   on save.
 - Visual Studio external-tool recipe.
+- Package icon and SourceLink repository metadata.
 - CI coverage for the editor helper tests.
+
+### Changed
+
+- Portable PDBs are embedded in the tool assemblies; a separate symbols
+  package is not published for the CLI.
 
 ## [0.5.0] - 2026-11-03
 
