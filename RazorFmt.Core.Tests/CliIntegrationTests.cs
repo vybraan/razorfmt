@@ -139,6 +139,38 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void DiffPrintsChangesAndLeavesTheFileUntouched()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string source = "<div>\n<p>x</p>\n</div>\n";
+            string file = Write(root, "Page.razor", source);
+            var result = Run("--diff", file);
+            Assert.Equal(1, result.ExitCode);
+            Assert.Contains("-<p>x</p>", result.Stdout);
+            Assert.Contains("+    <p>x</p>", result.Stdout);
+            Assert.Equal(source, File.ReadAllText(file));
+
+            var clean = Run("--diff", file);
+            Assert.Equal(1, clean.ExitCode);
+
+            var write = Run("--write", file);
+            Assert.Equal(0, write.ExitCode);
+            var after = Run("--diff", file);
+            Assert.Equal(0, after.ExitCode);
+            Assert.Empty(after.Stdout);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void DiffAndWriteCannotBeCombined()
+    {
+        Assert.Equal(2, Run("--diff", "--write").ExitCode);
+    }
+
+    [Fact]
     public void WriteLeavesNoTemporaryFiles()
     {
         string root = NewDirectory();

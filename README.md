@@ -13,6 +13,7 @@ dotnet tool install --global RazorFmt.Cli
 ```shell
 razorfmt Page.razor          # print the formatted file to stdout
 razorfmt --check .           # list files that would change
+razorfmt --diff .            # print a unified diff, write nothing
 razorfmt --write .           # rewrite files in place
 razorfmt --split-tags .      # also put adjacent tags on separate lines
 razorfmt --wrap-attributes . # wrap long tags, one attribute per line

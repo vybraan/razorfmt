@@ -13,6 +13,7 @@ Usage: razorfmt [options] [file-or-directory ...]
 Options:
   -w, --write            Rewrite changed files in place.
   -c, --check            Exit 1 if a file would change; write nothing.
+  -d, --diff             Print a unified diff; write nothing.
       --indent-size <N>  Override .editorconfig indent_size (default 4).
       --tabs             Override .editorconfig indent_style with tabs.
       --no-csharp        Do not run Roslyn over @code / @functions bodies.
@@ -25,7 +26,7 @@ Options:
       --version          Show the version.
 """;
 
-bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false, splitCode = false;
+bool write = false, check = false, diff = false, tabs = false, csharp = true, blanks = true, splitTags = false, wrapAttributes = false, splitCode = false;
 int? indentSize = null;
 int maxLineLength = 120;
 var paths = new List<string>();
@@ -37,6 +38,7 @@ for (int i = 0; i < args.Length; i++)
         case "--version": Console.WriteLine($"razorfmt {ToolVersion()}"); return 0;
         case "-w": case "--write": write = true; break;
         case "-c": case "--check": check = true; break;
+        case "-d": case "--diff": diff = true; break;
         case "--tabs": tabs = true; break;
         case "--no-csharp": csharp = false; break;
         case "--keep-blanks": blanks = false; break;
@@ -75,14 +77,19 @@ if (write && check)
     Console.Error.WriteLine("razorfmt: --write and --check cannot be combined");
     return 2;
 }
+if (write && diff)
+{
+    Console.Error.WriteLine("razorfmt: --write and --diff cannot be combined");
+    return 2;
+}
 if (write && paths.Count == 0)
 {
     Console.Error.WriteLine("razorfmt: --write needs a file or directory");
     return 2;
 }
-if (paths.Count > 1 && !write && !check || paths.Any(Directory.Exists) && !write && !check)
+if (paths.Count > 1 && !write && !check && !diff || paths.Any(Directory.Exists) && !write && !check && !diff)
 {
-    Console.Error.WriteLine("razorfmt: multiple paths and directories require --write or --check");
+    Console.Error.WriteLine("razorfmt: multiple paths and directories require --write, --check, or --diff");
     return 2;
 }
 
@@ -131,6 +138,12 @@ if (paths.Count == 0)
     var result = formatter.Format(decoded.Text, Options(new FormatterOptions { NewLine = SourceText.DetectNewLine(decoded.Text) }));
     ReportDiagnostics(result);
     if (!result.Success) return 3;
+    if (diff)
+    {
+        if (result.FormattedText == decoded.Text) return 0;
+        Console.Out.Write(UnifiedDiff.Create(decoded.Text, result.FormattedText, "stdin", "stdin"));
+        return 1;
+    }
     if (check) return result.FormattedText == decoded.Text ? 0 : 1;
     using var stdout = Console.OpenStandardOutput();
     stdout.Write(SourceText.Encode(result.FormattedText, decoded));
@@ -180,6 +193,14 @@ foreach (var path in paths)
             {
                 if (changed) SourceText.WriteAtomic(file, SourceText.Encode(result.FormattedText, decoded));
                 Console.WriteLine(changed ? $"formatted {file}" : $"unchanged {file}");
+            }
+            else if (diff)
+            {
+                if (changed)
+                {
+                    Console.Out.Write(UnifiedDiff.Create(original, result.FormattedText, file, file));
+                    exit = Math.Max(exit, 1);
+                }
             }
             else if (check)
             {
