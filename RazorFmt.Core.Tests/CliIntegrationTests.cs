@@ -117,6 +117,21 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void WriteLeavesNoTemporaryFiles()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string file = Write(root, "Page.razor", "<div>\n<p>x</p>\n</div>\n");
+            var result = Run("--write", file);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal([file], Directory.GetFiles(root));
+            Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WritePreservesBomAndTheFilesLineEndings()
     {
         string root = NewDirectory();

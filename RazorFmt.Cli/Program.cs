@@ -175,7 +175,7 @@ foreach (var path in paths)
             bool changed = !string.Equals(original, result.FormattedText, StringComparison.Ordinal);
             if (write)
             {
-                if (changed) File.WriteAllBytes(file, SourceText.Encode(result.FormattedText, decoded));
+                if (changed) SourceText.WriteAtomic(file, SourceText.Encode(result.FormattedText, decoded));
                 Console.WriteLine(changed ? $"formatted {file}" : $"unchanged {file}");
             }
             else if (check)

@@ -58,6 +58,49 @@ internal static class SourceText
         return text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? "\r\n" : text[i].ToString();
     }
 
+    /// <summary>
+    /// Writes bytes through a sibling temporary file and replaces the original
+    /// only after the write and flush succeed. A failed write leaves the
+    /// original file untouched.
+    /// </summary>
+    public static void WriteAtomic(string path, byte[] bytes)
+    {
+        string full = Path.GetFullPath(path);
+        string directory = Path.GetDirectoryName(full)
+            ?? throw new InvalidDataException("cannot determine the file's directory");
+        string temp = Path.Combine(
+            directory,
+            "." + Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                File.Replace(temp, full, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.SetUnixFileMode(temp, File.GetUnixFileMode(full));
+                File.Move(temp, full, overwrite: true);
+            }
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try { File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     private static DecodedFile Decode(byte[] bytes, byte[] preamble, Encoding encoding)
     {
         string text = encoding.GetString(bytes, preamble.Length, bytes.Length - preamble.Length);
