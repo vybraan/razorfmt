@@ -1,0 +1,75 @@
+{
+  "name": "razorfmt-vscode",
+  "displayName": "RazorFmt",
+  "description": "Format .razor and .cshtml files with RazorFmt.",
+  "version": "0.1.0",
+  "publisher": "vybraan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vybraan/razorfmt"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "razorfmt.formatDocument",
+        "title": "RazorFmt: Format Document"
+      }
+    ],
+    "configuration": {
+      "title": "RazorFmt",
+      "properties": {
+        "razorfmt.executablePath": {
+          "type": "string",
+          "default": "razorfmt",
+          "description": "Path to the razorfmt executable."
+        },
+        "razorfmt.indentSize": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "description": "Spaces per indent level."
+        },
+        "razorfmt.useTabs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Indent with tabs."
+        },
+        "razorfmt.splitTags": {
+          "type": "boolean",
+          "default": false,
+          "description": "Put adjacent tags on separate lines."
+        },
+        "razorfmt.wrapAttributes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Wrap long tags, one attribute per line."
+        },
+        "razorfmt.splitCode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reflow one-line C# statements and methods."
+        },
+        "razorfmt.maxLineLength": {
+          "type": "number",
+          "default": 120,
+          "minimum": 1,
+          "description": "Tag wrapping threshold."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

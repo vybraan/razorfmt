@@ -17,4 +17,9 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore RazorFmt.slnx
       - run: dotnet test RazorFmt.slnx -c Release --no-restore
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test editor helpers
+        run: node --test editors/vscode/test
       - run: dotnet pack RazorFmt.Cli/RazorFmt.Cli.csproj -c Release --no-restore -o artifacts

@@ -26,6 +26,10 @@ Directories are scanned recursively for `.razor` and `.cshtml` files. A file is 
 
 `.editorconfig` supports `max_line_length`, `razorfmt_split_tags`, `razorfmt_wrap_attributes`, and `razorfmt_split_code`. Command-line flags override them; use `--no-split-tags`, `--no-wrap-attributes`, or `--no-split-code` to turn a setting off for one run.
 
+## Editors
+
+VS Code and Visual Studio setup is in [editors/README.md](editors/README.md).
+
 ## Known limitations
 
 - Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.
