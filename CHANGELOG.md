@@ -17,6 +17,8 @@ All notable changes to RazorFmt are documented here. The format follows
 
 ### Changed
 
+- The publish workflow also runs from `v*` tags and refuses to publish when the
+  tag does not match the project version.
 - Portable PDBs are embedded in the tool assemblies; a separate symbols
   package is not published for the CLI.
 

@@ -7,6 +7,9 @@ on:
         description: Package version (defaults to the version in RazorFmt.Cli.csproj)
         required: false
         type: string
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
@@ -27,28 +30,43 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore RazorFmt.slnx
       - run: dotnet test RazorFmt.slnx -c Release --no-restore
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          PROJECT_VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' RazorFmt.Cli/RazorFmt.Cli.csproj | head -n 1)
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$VERSION" != "$PROJECT_VERSION" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match project version $PROJECT_VERSION"
+              exit 1
+            fi
+          else
+            VERSION="$PROJECT_VERSION"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid package version '$VERSION'"
+            exit 1
+          fi
+          echo "Resolved version $VERSION (project $PROJECT_VERSION)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Check changelog entry
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [ -z "$VERSION" ]; then
-            VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' RazorFmt.Cli/RazorFmt.Cli.csproj | head -n 1)
-          fi
-          echo "Publishing $VERSION"
           if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no entry for $VERSION"
             exit 1
           fi
       - name: Pack
         env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$VERSION" ]; then
-            dotnet pack RazorFmt.Cli/RazorFmt.Cli.csproj -c Release --no-restore -o artifacts -p:Version="$VERSION"
-          else
-            dotnet pack RazorFmt.Cli/RazorFmt.Cli.csproj -c Release --no-restore -o artifacts
-          fi
+          VERSION: ${{ steps.version.outputs.version }}
+        run: dotnet pack RazorFmt.Cli/RazorFmt.Cli.csproj -c Release --no-restore -o artifacts -p:Version="$VERSION"
       - uses: NuGet/login@v1
         id: login
         with:
