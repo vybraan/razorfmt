@@ -82,7 +82,16 @@ internal static class SourceText
 
             if (OperatingSystem.IsWindows())
             {
-                File.Replace(temp, full, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                try
+                {
+                    File.Replace(temp, full, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                }
+                catch (IOException)
+                {
+                    // Some file systems cannot replace in place; a rename still
+                    // keeps the original intact until the operation succeeds.
+                    File.Move(temp, full, overwrite: true);
+                }
             }
             else
             {
