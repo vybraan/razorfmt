@@ -2,6 +2,8 @@
 
 RazorFmt is an experimental command-line formatter for `.razor` and `.cshtml` files. It indents markup and formats the C# in `@code` / `@functions`, pure-C# `@{ ... }` blocks, control-flow headers, common directives, and `@( ... )` expressions with Roslyn.
 
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 ## Install
 
 ```shell
