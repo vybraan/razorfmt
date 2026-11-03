@@ -19,4 +19,10 @@ public sealed record FormatterOptions
 
     /// <summary>Format the C# inside <c>@code</c> / <c>@functions</c> blocks with Roslyn.</summary>
     public bool FormatCSharp { get; init; } = true;
+
+    /// <summary>
+    /// Split lines that contain several adjacent tags into one line per tag.
+    /// Opt-in because it can introduce whitespace between inline elements.
+    /// </summary>
+    public bool SplitTags { get; init; }
 }

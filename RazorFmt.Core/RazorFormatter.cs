@@ -23,6 +23,18 @@ public sealed class RazorFormatter : IRazorFormatter
     public FormattingResult Format(string source, FormatterOptions? options = null)
     {
         options ??= new FormatterOptions();
+        var result = FormatCore(source, options);
+        if (!result.Success || !options.SplitTags) return result;
+
+        string split = SplitTagLines(result.FormattedText, options);
+        if (split == result.FormattedText) return result;
+
+        var second = FormatCore(split, options with { SplitTags = false });
+        return second.Success ? second : result;
+    }
+
+    private FormattingResult FormatCore(string source, FormatterOptions options)
+    {
         var diagnostics = new List<FormatterDiagnostic>();
 
         try
@@ -51,6 +63,191 @@ public sealed class RazorFormatter : IRazorFormatter
             diagnostics.Add(new FormatterDiagnostic("RF999", "Formatting failed: " + ex.Message));
             return new FormattingResult(source, diagnostics, false);
         }
+    }
+
+    /// <summary>
+    /// Breaks lines that contain several tags into one line per tag. Raw
+    /// elements, comments, code blocks, and quoted attribute values are left
+    /// alone. A line is only touched when it has at least two opening tags, so
+    /// empty one-element pairs such as <c>&lt;span&gt;&lt;/span&gt;</c> stay put
+    /// and the result is idempotent.
+    /// </summary>
+    private string SplitTagLines(string text, FormatterOptions options)
+    {
+        var lines = NormalizeNewlines(text).Split('\n');
+        var diagnostics = new List<FormatterDiagnostic>();
+        var blocks = CodeBlocks.Find(lines, _csharp, options, diagnostics);
+        var raw = CodeBlocks.FindRawLines(lines);
+        var comments = RazorExpressions.CommentLines(lines);
+        var skip = new bool[lines.Length];
+        foreach (var block in blocks)
+            for (int i = block.OpenLine; i <= block.CloseLine && i < skip.Length; i++)
+                skip[i] = true;
+
+        var output = new List<string>(lines.Length + 16);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (skip[i] || raw[i] || comments[i])
+            {
+                output.Add(lines[i]);
+                continue;
+            }
+
+            var parts = SplitTagLine(lines[i]);
+            if (parts is null)
+            {
+                output.Add(lines[i]);
+                continue;
+            }
+
+            output.AddRange(parts);
+        }
+
+        return string.Join("\n", output);
+    }
+
+    /// <summary>
+    /// Splits one markup line at tag boundaries. Returns null when the line is
+    /// not a multi-tag markup line, or when splitting would touch a comment,
+    /// quoted value, or Razor expression.
+    /// </summary>
+    private static List<string>? SplitTagLine(string line)
+    {
+        string trimmed = line.TrimStart();
+        if (!trimmed.StartsWith('<') || trimmed.Contains("<!--", StringComparison.Ordinal))
+            return null;
+
+        var spans = RazorExpressions.FindSpans(line);
+        var cuts = new List<int>();
+        int span = 0, openings = 0;
+        char quote = '\0';
+        bool inTag = false, hasText = false;
+        int tagStart = -1, tagNameEnd = -1;
+        bool tagClosing = false;
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            while (span < spans.Count && spans[span].End < i) span++;
+            if (span < spans.Count && i >= spans[span].Start && i <= spans[span].End)
+            {
+                i = spans[span].End;
+                continue;
+            }
+
+            char c = line[i];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+            if (!inTag && !char.IsWhiteSpace(c) && c != '<')
+                hasText = true;
+            if (c is '"' or '\'')
+            {
+                quote = c;
+                continue;
+            }
+
+            if (c == '<')
+            {
+                if (i + 1 < line.Length && line[i + 1] == '!') return null;
+                bool closing = i + 1 < line.Length && line[i + 1] == '/';
+                bool opening = i + 1 < line.Length && char.IsLetter(line[i + 1]);
+                if (!closing && !opening)
+                    continue;
+
+                tagStart = i;
+                tagClosing = closing;
+                tagNameEnd = ReadTagNameEnd(line, tagStart + (tagClosing ? 2 : 1));
+                if (opening) openings++;
+                inTag = true;
+                continue;
+            }
+
+            if (c == '>' && inTag)
+            {
+                inTag = false;
+                if (i + 1 < line.Length && line[i + 1] == '<' &&
+                    ShouldSplit(line, i, tagStart, tagNameEnd, tagClosing, hasText))
+                {
+                    cuts.Add(i + 1);
+                }
+            }
+        }
+
+        if (openings < 2 || cuts.Count == 0) return null;
+
+        var parts = new List<string>(cuts.Count + 1);
+        int start = 0;
+        foreach (int cut in cuts)
+        {
+            parts.Add(line[start..cut]);
+            start = cut;
+        }
+        parts.Add(line[start..]);
+        return parts;
+    }
+
+    private static bool ShouldSplit(
+        string line,
+        int gt,
+        int leftStart,
+        int leftNameEnd,
+        bool leftClosing,
+        bool hasText)
+    {
+        int right = gt + 1;
+        bool rightClosing = right + 1 < line.Length && line[right + 1] == '/';
+        int rightNameStart = right + (rightClosing ? 2 : 1);
+        int rightNameEnd = ReadTagNameEnd(line, rightNameStart);
+
+        string leftName = leftStart >= 0 && leftNameEnd > leftStart
+            ? line[leftStart..leftNameEnd].TrimStart('<', '/')
+            : "";
+        string rightName = rightNameStart < rightNameEnd
+            ? line[rightNameStart..rightNameEnd]
+            : "";
+
+        // Splitting between two inline elements adds whitespace to the rendered
+        // output. Only break where at least one side is block-level or a
+        // component.
+        bool leftBlock = IsBlockName(leftName);
+        bool rightBlock = IsBlockName(rightName);
+        if (!leftBlock && !rightBlock) return false;
+
+        // Keep an empty element such as <span></span> on one line.
+        if (!leftClosing && rightClosing &&
+            leftName.Length > 0 &&
+            string.Equals(leftName, rightName, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // A closing tag stays with preceding inline text unless its parent is
+        // block-level, where the newline is harmless.
+        if (leftClosing && rightClosing && hasText && !rightBlock) return false;
+
+        return true;
+    }
+
+    private static bool IsBlockName(string name)
+    {
+        if (name.Length == 0) return false;
+        if (char.IsUpper(name[0])) return true;
+
+        return name.ToLowerInvariant() is
+            "div" or "section" or "article" or "main" or "header" or "footer" or
+            "nav" or "aside" or "form" or "fieldset" or "ul" or "ol" or "li" or
+            "table" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" or
+            "p" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or
+            "blockquote" or "pre" or "figure" or "details" or "dialog" or
+            "template" or "body" or "html" or "head";
+    }
+
+    private static int ReadTagNameEnd(string line, int start)
+    {
+        int i = start;
+        while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] is '.' or '_' or '-' or ':'))
+            i++;
+        return i;
     }
 
     private static string NormalizeNewlines(string s) => s.Replace("\r\n", "\n").Replace("\r", "\n");

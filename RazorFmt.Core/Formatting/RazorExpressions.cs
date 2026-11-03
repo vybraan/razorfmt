@@ -135,7 +135,7 @@ internal static class RazorExpressions
     /// where a comment merely starts is marked too, which only makes detection
     /// more conservative.
     /// </summary>
-    private static bool[] CommentLines(string[] lines)
+    internal static bool[] CommentLines(string[] lines)
     {
         var skip = new bool[lines.Length];
         bool razor = false, html = false;

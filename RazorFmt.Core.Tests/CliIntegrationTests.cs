@@ -77,6 +77,26 @@ public class CliIntegrationTests
     }
 
     [Fact]
+    public void SplitTagsOptionBreaksAdjacentComponents()
+    {
+        string root = NewDirectory();
+        try
+        {
+            const string source = "<div><span>x</span><FluentButton>Go</FluentButton></div>\n";
+            const string expected =
+                "<div>\n" +
+                "    <span>x</span>\n" +
+                "    <FluentButton>Go</FluentButton>\n" +
+                "</div>\n";
+            string file = Write(root, "Page.razor", source);
+            var result = Run("--write", "--split-tags", file);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(expected, File.ReadAllText(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void WritePreservesBomAndTheFilesLineEndings()
     {
         string root = NewDirectory();

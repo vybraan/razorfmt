@@ -17,11 +17,12 @@ Options:
       --tabs             Override .editorconfig indent_style with tabs.
       --no-csharp        Do not run Roslyn over @code / @functions bodies.
       --keep-blanks      Do not collapse runs of blank lines.
+      --split-tags       Put adjacent tags on separate lines (may add inline whitespace).
   -h, --help             Show this help.
       --version          Show the version.
 """;
 
-bool write = false, check = false, tabs = false, csharp = true, blanks = true;
+bool write = false, check = false, tabs = false, csharp = true, blanks = true, splitTags = false;
 int? indentSize = null;
 var paths = new List<string>();
 for (int i = 0; i < args.Length; i++)
@@ -35,6 +36,7 @@ for (int i = 0; i < args.Length; i++)
         case "--tabs": tabs = true; break;
         case "--no-csharp": csharp = false; break;
         case "--keep-blanks": blanks = false; break;
+        case "--split-tags": splitTags = true; break;
         case "--indent-size":
             if (++i >= args.Length || !int.TryParse(args[i], out int size) || size < 1)
             {
@@ -77,6 +79,7 @@ FormatterOptions Options(FormatterOptions basis) => basis with
     UseTabs = tabs || basis.UseTabs,
     FormatCSharp = csharp,
     NormalizeBlankLines = blanks,
+    SplitTags = splitTags || basis.SplitTags,
 };
 
 if (paths.Count == 0)

@@ -14,6 +14,7 @@ dotnet tool install --global RazorFmt.Cli
 razorfmt Page.razor          # print the formatted file to stdout
 razorfmt --check .           # list files that would change
 razorfmt --write .           # rewrite files in place
+razorfmt --split-tags .      # also put adjacent tags on separate lines
 ```
 
 Directories are scanned recursively for `.razor` and `.cshtml` files. A file is only rewritten when formatting succeeds; malformed or unsupported input is reported and left unchanged. Files keep their original encoding and line endings, with `.editorconfig` `end_of_line` taking precedence.
@@ -21,7 +22,8 @@ Directories are scanned recursively for `.razor` and `.cshtml` files. A file is 
 ## Known limitations
 
 - Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.
-- Multiple tags on one minified line stay on that line; only the line's indentation is normalized.
+- `--split-tags` only splits lines that start with markup. Lines starting with an inline Razor control-flow header are left intact.
+- Splitting tags can add whitespace between inline elements; the option is off by default.
 - Attribute continuation lines are normalized to one indent level instead of preserving manual alignment.
 
 ## Safety

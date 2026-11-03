@@ -20,6 +20,46 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void SplitTagsPutsAdjacentComponentsOnSeparateLines()
+    {
+        const string input = "<div><span>x</span><FluentButton>Go</FluentButton></div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <span>x</span>\n" +
+            "    <FluentButton>Go</FluentButton>\n" +
+            "</div>\n";
+        var options = new FormatterOptions { SplitTags = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void SplitTagsLeavesInlineSiblingsTogether()
+    {
+        const string input = "<div><span>a</span><span>b</span></div>\n";
+        const string expected =
+            "<div>\n" +
+            "    <span>a</span><span>b</span>\n" +
+            "</div>\n";
+        var options = new FormatterOptions { SplitTags = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void SplitTagsKeepsEmptyElementAndQuotedBoundaries()
+    {
+        const string input = "<div title=\"a><b\"><span></span></div>\n";
+        const string expected =
+            "<div title=\"a><b\">\n" +
+            "    <span></span>\n" +
+            "</div>\n";
+        var options = new FormatterOptions { SplitTags = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
     public void IndentsRazorIfBlock()
     {
         var input = "@if (ok)\n{\n<p>yes</p>\n}\n";
