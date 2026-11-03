@@ -1,5 +1,7 @@
 # Editor integration
 
+Full CLI documentation is in the [main README](../README.md).
+
 The CLI accepts Razor text on stdin and writes the formatted result to stdout.
 That is enough for an editor or an external tool to format without writing a
 temporary file.

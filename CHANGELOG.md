@@ -13,6 +13,8 @@ All notable changes to RazorFmt are documented here. The format follows
   on save.
 - Visual Studio external-tool recipe.
 - Package icon and SourceLink repository metadata.
+- Expanded README covering the full CLI, `.editorconfig`, syntax support,
+  diagnostics, troubleshooting, and the API.
 - CI coverage for the editor helper tests.
 
 ### Changed
