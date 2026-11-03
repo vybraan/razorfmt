@@ -29,7 +29,7 @@ for (int i = 0; i < args.Length; i++)
     switch (args[i])
     {
         case "-h": case "--help": Console.WriteLine(Usage); return 0;
-        case "--version": Console.WriteLine("razorfmt 0.1.0"); return 0;
+        case "--version": Console.WriteLine($"razorfmt {ToolVersion()}"); return 0;
         case "-w": case "--write": write = true; break;
         case "-c": case "--check": check = true; break;
         case "--tabs": tabs = true; break;
@@ -194,4 +194,17 @@ static void ReportDiagnostics(FormattingResult result, string? path = null)
             d.Line > 0 ? $"{path}:{d.Line}" : path;
         Console.Error.WriteLine($"razorfmt: {where}: {d.Code}: {d.Message}");
     }
+}
+
+static string ToolVersion()
+{
+    var info = System.Reflection.Assembly.GetExecutingAssembly()
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+        .FirstOrDefault()?.InformationalVersion;
+    if (!string.IsNullOrEmpty(info))
+        return info.Split('+')[0];
+
+    var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+    return version is null ? "0.0.0" : $"{version.Major}.{version.Minor}.{version.Build}";
 }
