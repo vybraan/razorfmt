@@ -18,6 +18,12 @@ razorfmt --write .           # rewrite files in place
 
 Directories are scanned recursively for `.razor` and `.cshtml` files. A file is only rewritten when formatting succeeds; malformed or unsupported input is reported and left unchanged. Files keep their original encoding and line endings, with `.editorconfig` `end_of_line` taking precedence.
 
+## Known limitations
+
+- Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.
+- Multiple tags on one minified line stay on that line; only the line's indentation is normalized.
+- Attribute continuation lines are normalized to one indent level instead of preserving manual alignment.
+
 ## Safety
 
 C# is formatted by Roslyn; RazorFmt only locates the spans. Unsupported structure fails closed instead of being guessed at. Run `--check` first and review changes before `--write`.
