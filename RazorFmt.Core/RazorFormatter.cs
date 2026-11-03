@@ -93,7 +93,7 @@ public sealed class RazorFormatter : IRazorFormatter
                 continue;
             }
 
-            var parts = SplitTagLine(lines[i]);
+            var parts = SplitTagLine(lines[i]) ?? SplitRazorLine(lines[i]);
             if (parts is null)
             {
                 output.Add(lines[i]);
@@ -242,12 +242,118 @@ public sealed class RazorFormatter : IRazorFormatter
             "template" or "body" or "html" or "head";
     }
 
+    /// <summary>
+    /// True when a brace is a block boundary rather than literal text. Text
+    /// such as <c>&lt;p&gt;{value}&lt;/p&gt;</c> is left alone.
+    /// </summary>
+    private static bool IsStructuralBrace(string line, int index, char brace)
+    {
+        int p = index - 1;
+        while (p >= 0 && char.IsWhiteSpace(line[p])) p--;
+        if (p < 0) return false;
+
+        char previous = line[p];
+        if (brace == '}')
+            return previous is '>' or '}' or ';' or '{' or ')';
+
+        if (previous == ')') return true;
+
+        int end = p + 1;
+        while (p >= 0 && char.IsLetter(line[p])) p--;
+        string word = line[(p + 1)..end];
+        return word is "else" or "try" or "finally" or "do";
+    }
+
     private static int ReadTagNameEnd(string line, int start)
     {
         int i = start;
         while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] is '.' or '_' or '-' or ':'))
             i++;
         return i;
+    }
+
+    /// <summary>
+    /// Splits an inline Razor block such as <c>@if (x) {&lt;div&gt;...}</c> into
+    /// one line per header, brace, and tag. Only lines that start with a Razor
+    /// block keyword and contain markup are considered.
+    /// </summary>
+    private static List<string>? SplitRazorLine(string line)
+    {
+        string trimmed = line.TrimStart();
+        if (!RazorHeaders.StartsBlock(trimmed) || !line.Contains('<')) return null;
+
+        var spans = RazorExpressions.FindSpans(line);
+        int span = 0;
+        int leading = line.Length - trimmed.Length;
+        int headerOpen = -1, headerClose = -1;
+        if (RazorHeaders.TryFindStart(trimmed, out _, out int open))
+        {
+            headerOpen = leading + open;
+            headerClose = CSharpBlockFormatter.FindMatchingParen(line, headerOpen);
+        }
+
+        var cuts = new List<int>();
+        char quote = '\0';
+        bool inTag = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            if (headerOpen >= 0 && i >= headerOpen && i <= headerClose)
+            {
+                i = headerClose;
+                continue;
+            }
+
+            while (span < spans.Count && spans[span].End < i) span++;
+            if (span < spans.Count && i >= spans[span].Start && i <= spans[span].End)
+            {
+                i = spans[span].End;
+                continue;
+            }
+
+            char c = line[i];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+            if (c is '"' or '\'')
+            {
+                quote = c;
+                continue;
+            }
+
+            if (c == '<')
+            {
+                inTag = true;
+                continue;
+            }
+            if (c == '>' && inTag)
+            {
+                inTag = false;
+                if (i + 1 < line.Length && line[i + 1] == '<') cuts.Add(i + 1);
+                continue;
+            }
+            if (!inTag && (c == '{' || c == '}') && IsStructuralBrace(line, i, c))
+            {
+                cuts.Add(i);
+                cuts.Add(i + 1);
+            }
+        }
+
+        cuts.Sort();
+        var parts = new List<string>();
+        int start = 0;
+        foreach (int cut in cuts.Distinct())
+        {
+            if (cut <= start || cut >= line.Length) continue;
+            string part = line[start..cut].Trim();
+            if (part.Length > 0) parts.Add(part);
+            start = cut;
+        }
+        string tail = line[start..].Trim();
+        if (tail.Length > 0) parts.Add(tail);
+
+        return parts.Count > 1 ? parts : null;
     }
 
     private static string NormalizeNewlines(string s) => s.Replace("\r\n", "\n").Replace("\r", "\n");

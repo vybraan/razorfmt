@@ -22,7 +22,7 @@ Directories are scanned recursively for `.razor` and `.cshtml` files. A file is 
 ## Known limitations
 
 - Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is preserved as written, not reformatted.
-- `--split-tags` only splits lines that start with markup. Lines starting with an inline Razor control-flow header are left intact.
+- `--split-tags` handles markup lines and inline Razor blocks; it does not split C# statements inside `@code` blocks.
 - Splitting tags can add whitespace between inline elements; the option is off by default.
 - Attribute continuation lines are normalized to one indent level instead of preserving manual alignment.
 

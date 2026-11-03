@@ -60,6 +60,38 @@ public class RazorFormatterTests
     }
 
     [Fact]
+    public void SplitTagsBreaksInlineRazorBlock()
+    {
+        const string input = "@if (x) { <div>a</div> } else { <div>b</div> }\n";
+        const string expected =
+            "@if (x)\n" +
+            "{\n" +
+            "    <div>a</div>\n" +
+            "}\n" +
+            "else\n" +
+            "{\n" +
+            "    <div>b</div>\n" +
+            "}\n";
+        var options = new FormatterOptions { SplitTags = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
+    public void SplitTagsKeepsBracesInMarkupText()
+    {
+        const string input = "@if (x) { <p>Count: {x}</p> }\n";
+        const string expected =
+            "@if (x)\n" +
+            "{\n" +
+            "    <p>Count: {x}</p>\n" +
+            "}\n";
+        var options = new FormatterOptions { SplitTags = true };
+        Assert.Equal(expected, F(input, options));
+        Assert.Equal(expected, F(expected, options));
+    }
+
+    [Fact]
     public void IndentsRazorIfBlock()
     {
         var input = "@if (ok)\n{\n<p>yes</p>\n}\n";
