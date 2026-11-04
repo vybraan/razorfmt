@@ -15,6 +15,8 @@ All notable changes to RazorFmt are documented here. The format follows
 - Package icon and SourceLink repository metadata.
 - Expanded README covering the full CLI, `.editorconfig`, syntax support,
   diagnostics, troubleshooting, and the API.
+- Seeded fuzz tests for well-formed and malformed Razor input.
+- `RazorFmt.Benchmarks` console harness and a fixture performance budget.
 - CI coverage for the editor helper tests.
 
 ### Changed

@@ -304,6 +304,21 @@ foreach (var diagnostic in result.Diagnostics)
 - Idempotency and non-whitespace preservation are tested for supported shapes;
   they are not guaranteed for arbitrary Razor source.
 
+## Benchmarks
+
+The benchmark harness formats a directory and reports total and per-format time
+and allocations:
+
+```shell
+# Defaults to RazorFmt.Core.Tests/Fixtures with 5 iterations.
+dotnet run --project RazorFmt.Benchmarks -c Release
+
+# Another corpus and iteration count.
+dotnet run --project RazorFmt.Benchmarks -c Release -- path/to/project 3
+```
+
+The fixture benchmark and the seeded fuzz tests run in CI.
+
 ## Status
 
 Current release: **0.6.0**. `.razor` and `.cshtml` are supported, including MVC

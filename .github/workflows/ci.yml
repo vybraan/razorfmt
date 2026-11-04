@@ -17,6 +17,8 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet restore RazorFmt.slnx
       - run: dotnet test RazorFmt.slnx -c Release --no-restore
+      - name: Benchmark fixtures
+        run: dotnet run --project RazorFmt.Benchmarks -c Release --no-restore -- RazorFmt.Core.Tests/Fixtures
       - uses: actions/setup-node@v4
         with:
           node-version: 20
