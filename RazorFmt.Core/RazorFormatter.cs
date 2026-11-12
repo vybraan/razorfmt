@@ -49,6 +49,28 @@ public sealed class RazorFormatter : IRazorFormatter
         return result;
     }
 
+    /// <summary>
+    /// Formats the markup inside an <c>@code</c> template span. The span is a
+    /// standalone markup fragment, so it is formatted as its own document and
+    /// re-indented when it is put back into the C# block.
+    /// </summary>
+    private IReadOnlyList<string>? FormatTemplateMarkup(string markup, FormatterOptions options)
+    {
+        // Nested templates are rare and would recurse into this same path.
+        if (markup.Contains("@<", StringComparison.Ordinal)) return null;
+
+        var result = FormatCore(markup, options with
+        {
+            SplitTags = false,
+            WrapAttributes = false,
+            SplitCode = false,
+        });
+        if (!result.Success) return null;
+        var lines = NormalizeNewlines(result.FormattedText).Split('\n').ToList();
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        return lines;
+    }
+
     private FormattingResult FormatCore(string source, FormatterOptions options)
     {
         var diagnostics = new List<FormatterDiagnostic>();
@@ -59,7 +81,7 @@ public sealed class RazorFormatter : IRazorFormatter
             var lines = text.Split('\n');
 
             var blocks = options.FormatCSharp
-                ? CodeBlocks.Find(lines, _csharp, options, diagnostics)
+                ? CodeBlocks.Find(lines, _csharp, options, diagnostics, markup => FormatTemplateMarkup(markup, options))
                 : new List<CodeBlock>();
             var spans = RazorExpressions.FindMultilineSpans(lines, blocks, diagnostics);
             if (diagnostics.Count == 0)

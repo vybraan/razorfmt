@@ -17,7 +17,14 @@ All notable changes to RazorFmt are documented here. The format follows
   diagnostics, troubleshooting, and the API.
 - Seeded fuzz tests for well-formed and malformed Razor input.
 - `RazorFmt.Benchmarks` console harness and a fixture performance budget.
+- Formatting of Razor `@<tag> ... </tag>` templates inside `@code` /
+  `@functions` blocks when the template boundaries are clear.
 - CI coverage for the editor helper tests.
+
+### Fixed
+
+- A line beginning with `}` followed by C# continuation punctuation, such as
+  `}.Where(...)`, now closes a brace instead of being treated as unclosed.
 
 ### Changed
 

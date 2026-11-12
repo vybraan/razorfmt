@@ -867,16 +867,143 @@ public class RazorFormatterTests
     }
 
     [Fact]
-    public void PreservesCodeBlockWithRazorTemplate()
+    public void FormatsCodeBlockWithRazorTemplate()
     {
         const string input =
+            "@code {\n" +
+            "private RenderFragment Content => @<div>\n" +
+            "<span>x</span>\n" +
+            "</div>;\n" +
+            "}\n";
+        const string expected =
             "@code {\n" +
             "    private RenderFragment Content => @<div>\n" +
             "        <span>x</span>\n" +
             "    </div>;\n" +
             "}\n";
-        Assert.Equal(input, F(input));
-        Assert.Equal(input, F(F(input)));
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsSelfClosingAndEmptyRazorTemplates()
+    {
+        const string input =
+            "@code {\n" +
+            "private RenderFragment Close => @<PageCloseButton Href=\"/modulos\" />;\n" +
+            "private RenderFragment Empty => @<></>;\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private RenderFragment Close => @<PageCloseButton Href=\"/modulos\" />;\n" +
+            "    private RenderFragment Empty => @<></>;\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsSeveralRazorTemplatesInOneBlock()
+    {
+        const string input =
+            "@code {\n" +
+            "private void M()\n" +
+            "{\n" +
+            "var header = new Header\n" +
+            "{\n" +
+            "Actions = @<CloseButton Href=\"/a\" />,\n" +
+            "Footer = @<CloseButton Href=\"/b\" />\n" +
+            "};\n" +
+            "}\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private void M()\n" +
+            "    {\n" +
+            "        var header = new Header\n" +
+            "        {\n" +
+            "            Actions = @<CloseButton Href=\"/a\" />,\n" +
+            "            Footer = @<CloseButton Href=\"/b\" />\n" +
+            "        };\n" +
+            "    }\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void FormatsMarkupAndRazorInsideCodeTemplate()
+    {
+        const string input =
+            "@code {\n" +
+            "private static RenderFragment Kpi(string valor) =>\n" +
+            "@<div class=\"kpi\">\n" +
+            "@if (valor is not null)\n" +
+            "{\n" +
+            "<span>@valor</span>\n" +
+            "}\n" +
+            "</div>;\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private static RenderFragment Kpi(string valor) =>\n" +
+            "        @<div class=\"kpi\">\n" +
+            "            @if (valor is not null)\n" +
+            "            {\n" +
+            "                <span>@valor</span>\n" +
+            "            }\n" +
+            "        </div>;\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void TemplateMarkerInsideCSharpStringIsNotATemplate()
+    {
+        const string input =
+            "@code {\n" +
+            "private const string Marker = \"@<not a template>\";\n" +
+            "}\n";
+        const string expected =
+            "@code {\n" +
+            "    private const string Marker = \"@<not a template>\";\n" +
+            "}\n";
+        Assert.Equal(expected, F(input));
+    }
+
+    [Fact]
+    public void AmbiguousCodeTemplateFailsClosed()
+    {
+        const string input =
+            "@code {\n" +
+            "    private RenderFragment X => @<div>\n" +
+            "        <span>x</span>\n" +
+            "    ;\n" +
+            "}\n";
+        var result = Fmt.Format(input);
+        Assert.False(result.Success);
+        Assert.Equal(input, result.FormattedText);
+        Assert.Contains(result.Diagnostics, d => d.Code == "RF027");
+    }
+
+    [Fact]
+    public void CodeBlockWithOtherMarkupIsPreservedWithoutDiagnostic()
+    {
+        // A RenderFragment lambda with direct markup is not C#. A template in the
+        // same block is clear, but the rest of the body still cannot be parsed.
+        const string input =
+            "@code {\n" +
+            "private RenderFragment Content => __builder =>\n" +
+            "{\n" +
+            "    <div>@Title</div>;\n" +
+            "};\n" +
+            "\n" +
+            "private static RenderFragment Kpi() => @<span>x</span>;\n" +
+            "}\n";
+        var result = Fmt.Format(input);
+        Assert.True(result.Success, string.Join(", ", result.Diagnostics));
+        Assert.Equal(input, result.FormattedText);
     }
 
     [Fact]

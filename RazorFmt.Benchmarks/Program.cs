@@ -23,6 +23,27 @@ foreach (var source in sources)
         return Fail(source, result);
 }
 
+// Every formatted file must be stable and may only change whitespace.
+for (int i = 0; i < sources.Length; i++)
+{
+    var once = formatter.Format(sources[i], options);
+    if (!once.Success) return Fail(sources[i], once);
+
+    var twice = formatter.Format(once.FormattedText, options);
+    if (!twice.Success) return Fail(once.FormattedText, twice);
+    if (twice.FormattedText != once.FormattedText)
+    {
+        Console.Error.WriteLine($"razorfmt-bench: not idempotent: {files[i]}");
+        return 1;
+    }
+    if (WithoutWhitespace(sources[i]) != WithoutWhitespace(once.FormattedText))
+    {
+        Console.Error.WriteLine($"razorfmt-bench: non-whitespace changed: {files[i]}");
+        return 1;
+    }
+}
+Console.WriteLine("verified: idempotent and non-whitespace preserving");
+
 long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
 var total = Stopwatch.StartNew();
 for (int iteration = 0; iteration < iterations; iteration++)
@@ -77,6 +98,9 @@ static int Fail(string source, FormattingResult result)
     Console.Error.WriteLine(source);
     return 1;
 }
+
+static string WithoutWhitespace(string value) =>
+    new(value.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
 static string[] Discover(string path)
 {

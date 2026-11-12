@@ -29,6 +29,7 @@ public class CompilationTests
 
             const string source = """
                 @using System.Collections.Generic
+                @using Microsoft.AspNetCore.Components
 
                 <div class="card"><h1>@Title</h1>
                     @if (Items.Count > 0)
@@ -53,6 +54,8 @@ public class CompilationTests
                     private List<string> Items { get; } = new() { "a", "b" };
 
                     private void Add() => Items.Add("x");
+
+                    private RenderFragment Badge() => @<span class="badge">@Title</span>;
                 }
                 """;
 

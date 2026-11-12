@@ -153,7 +153,8 @@ non-whitespace content.
 | Markup elements | Nested content is indented. Void elements, self-closing tags, and multi-line tags are recognized. |
 | Optional HTML end tags | `li`, `p`, `dt` / `dd`, `option`, `optgroup`, `tr`, `td` / `th`, `thead` / `tbody` / `tfoot`, `colgroup`, and `rt` / `rp` are closed conservatively for indentation. |
 | Razor control-flow headers | The condition in `@if`, `else if`, `@foreach`, `@await foreach`, `@for`, `@while`, `@switch`, `@using (...)`, `@lock`, `@catch`, and `catch` is formatted by Roslyn. `@else`, `@try`, and `@finally` are tracked as block openers. |
-| `@code` / `@functions` | The block body is formatted by Roslyn. |
+| `@code` / `@functions` | The block body is formatted by Roslyn, including `@<tag> ... </tag>` template markup. |
+| Razor templates | Template markup inside `@code` is formatted and reinserted at the placeholder's indentation. |
 | Pure-C# `@{ ... }` | Formatted by Roslyn when the whole body parses as C#. |
 | `@( ... )` | Formatted by Roslyn when the expression closes on the same line. |
 | Directives | `@attribute`, `@implements`, `@inherits`, and `@typeparam` payloads are parsed in a synthetic C# context and formatted. |
@@ -170,7 +171,8 @@ non-whitespace content.
 | Multi-line strings and chars | Content inside C# string and character literals is never reflowed. |
 | Escaped `@@(` | Left untouched. |
 | Multi-line `@( ... )` | Left untouched; only same-line expressions are formatted. |
-| Razor templates in `@code` | `@<tag> ... </tag>` blocks are preserved rather than rewritten as C#. |
+| Blocks mixing templates with direct markup lambdas | Preserved when the remaining body cannot be parsed as C#. |
+| Nested or unclosed templates | Preserved; unclear boundaries are reported as `RF027` and the file is left unchanged. |
 | Attribute values | Quoted component values such as `Value="a+b"` are string literals, not C#, and are not reformatted. |
 | Mixed Razor/markup `@{ ... }` | The block is indented but not C#-formatted. A single-line inline `@{ <p>x</p> }` is rejected instead. |
 
@@ -198,6 +200,9 @@ parser failure (3) is not hidden by a formatting difference (1).
 **`razorfmt: <file>: RF0xx: ...` and nothing changed.** The formatter refused
 the file. Fix the reported syntax, or leave the construct as written. Exit code
 is 3. See the diagnostic table below.
+
+**`RF027`.** A `@code` block contains a `@<...>` template whose closing tag
+could not be found, or the template boundaries overlap. Nothing was changed.
 
 **`would reformat <file>`.** The file is valid but not formatted. Run
 `razorfmt --diff <file>` to review, then `--write` when the changes are safe.
@@ -244,6 +249,7 @@ it.
 | `RF024` | Unterminated comment. |
 | `RF025` | Unclosed Razor brace. |
 | `RF026` | Unterminated Razor expression or header. |
+| `RF027` | `@code` template boundaries could not be resolved; the block was preserved. |
 | `RF999` | Unexpected formatter failure. |
 
 ## Safety
@@ -292,8 +298,10 @@ foreach (var diagnostic in result.Diagnostics)
 
 ## Known limitations
 
-- Razor template syntax inside `@code` blocks (`@<div> ... </div>`) is
-  preserved as written, not reformatted.
+- `@code` blocks that combine `@<...>` templates with direct markup lambdas
+  (markup written directly in a C# lambda body) are preserved, because the
+  remaining C# cannot be parsed as a whole.
+- Nested `@<...>` templates are not rewritten.
 - Mixed Razor/markup `@{ ... }` bodies are indented but not C#-formatted.
 - `--split-tags` does not split C# statements inside `@code` blocks.
 - The structural check is not a full Razor or HTML parser. Tag Helpers, the full

@@ -238,8 +238,11 @@ internal static class StructureCheck
     {
         if (text.Length == 0 || text[0] != '}') return false;
         if (text.Length == 1) return true;
+        // A block close can be followed by C# continuation punctuation
+        // (`}.Where(...)`, `};`, `},`) or a Razor/markup token. It cannot be
+        // followed by another identifier without a separator.
         char next = text[1];
-        return char.IsWhiteSpace(next) || next is ')' or ']' or ';' or ',' or '/';
+        return !char.IsLetterOrDigit(next) && next != '_' && next != '{';
     }
 
     /// <summary>

@@ -167,6 +167,13 @@ public class FuzzTests
             builder.Append(Indent(random)).Append("private string Name() => \"value\";")
                 .Append(NewLine(random));
         }
+        if (random.Next(3) == 0)
+        {
+            builder.Append(Indent(random)).Append("private RenderFragment Kpi() => @<div class=\"kpi\">")
+                .Append(NewLine(random));
+            builder.Append(Indent(random)).Append("<span>@count</span>").Append(NewLine(random));
+            builder.Append(Indent(random)).Append("</div>;").Append(NewLine(random));
+        }
         builder.Append(Indent(random)).Append('}').Append(NewLine(random));
     }
 
