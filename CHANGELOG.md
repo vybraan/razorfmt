@@ -5,7 +5,21 @@ All notable changes to RazorFmt are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-11-13
+## [0.7.0] - 2026-11-13
+
+### Added
+
+- Formatting of Razor `@<tag> ... </tag>` templates inside `@code` /
+  `@functions` blocks when the template boundaries are clear.
+- `RF027` diagnostic for `@code` blocks whose template boundaries cannot be
+  resolved.
+
+### Fixed
+
+- A line beginning with `}` followed by C# continuation punctuation, such as
+  `}.Where(...)`, now closes a brace instead of being treated as unclosed.
+
+## [0.6.0] - 2026-11-04
 
 ### Added
 
@@ -17,14 +31,7 @@ All notable changes to RazorFmt are documented here. The format follows
   diagnostics, troubleshooting, and the API.
 - Seeded fuzz tests for well-formed and malformed Razor input.
 - `RazorFmt.Benchmarks` console harness and a fixture performance budget.
-- Formatting of Razor `@<tag> ... </tag>` templates inside `@code` /
-  `@functions` blocks when the template boundaries are clear.
 - CI coverage for the editor helper tests.
-
-### Fixed
-
-- A line beginning with `}` followed by C# continuation punctuation, such as
-  `}.Where(...)`, now closes a brace instead of being treated as unclosed.
 
 ### Changed
 
@@ -119,7 +126,8 @@ All notable changes to RazorFmt are documented here. The format follows
 - Encoding, BOM, and line-ending preservation.
 - Fail-closed diagnostics for unsupported structure.
 
-[Unreleased]: https://github.com/vybraan/razorfmt/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/vybraan/razorfmt/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/vybraan/razorfmt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/vybraan/razorfmt/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/vybraan/razorfmt/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/vybraan/razorfmt/compare/v0.3.0...v0.4.0

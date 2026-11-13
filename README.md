@@ -329,7 +329,7 @@ The fixture benchmark and the seeded fuzz tests run in CI.
 
 ## Status
 
-Current release: **0.6.0**. `.razor` and `.cshtml` are supported, including MVC
+Current release: **0.7.0**. `.razor` and `.cshtml` are supported, including MVC
 tag helpers and Blazor components. See [CHANGELOG.md](CHANGELOG.md) for release
 notes.
 
