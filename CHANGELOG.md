@@ -5,7 +5,7 @@ All notable changes to RazorFmt are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-11-03
+## [0.6.0] - 2026-11-13
 
 ### Added
 
