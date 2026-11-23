@@ -903,16 +903,15 @@ public sealed class RazorFormatter : IRazorFormatter
 
     private static bool IsRawElement(string name) => RawElements.Contains(name);
 
+    /// <summary>
+    /// HTML void elements. SVG and MathML have no void elements: a tag such as
+    /// <c>&lt;circle/&gt;</c> is closed by its <c>/&gt;</c>, and
+    /// <c>&lt;defs&gt;...&lt;/defs&gt;</c> nests like any other element.
+    /// </summary>
     internal static readonly HashSet<string> VoidElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
-        "param", "source", "track", "wbr", "path", "polyline", "line", "circle",
-        "rect", "polygon", "ellipse", "stop", "use", "image", "animate", "animateTransform",
-        "clipPath", "defs", "linearGradient", "marker", "mask", "pattern", "radialGradient",
-        "set", "symbol", "textPath", "tspan", "feBlend", "feColorMatrix", "feComponentTransfer",
-        "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feFlood",
-        "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset",
-        "feSpecularLighting", "feTile", "feTurbulence", "filter", "foreignObject",
+        "param", "source", "track", "wbr",
     };
 
     /// <summary>Lists the markup tags on one line, ignoring C# generics/comments/expressions.</summary>
@@ -1092,8 +1091,26 @@ public sealed class RazorFormatter : IRazorFormatter
         if (name.Length == 0) return false;
         if (char.IsUpper(name[0])) return true;               // component / SVG-cased
         if (name.IndexOfAny(new[] { '-', ':', '.' }) >= 0) return true;
-        return KnownHtml.Contains(name);
+        if (KnownHtml.Contains(name) || KnownSvgAndMathMl.Contains(name)) return true;
+
+        // SVG filter primitives: feGaussianBlur, feOffset, feMerge, ...
+        return name.Length > 2 && name.StartsWith("fe", StringComparison.Ordinal) && char.IsUpper(name[2]);
     }
+
+    private static readonly HashSet<string> KnownSvgAndMathMl = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // SVG
+        "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+        "defs", "use", "symbol", "clipPath", "mask", "pattern", "marker", "image",
+        "linearGradient", "radialGradient", "stop", "filter", "tspan", "textPath",
+        "foreignObject", "desc", "metadata", "view", "animate", "animateMotion",
+        "animateTransform", "set", "mpath",
+        // MathML
+        "mi", "mn", "mo", "ms", "mtext", "mrow", "mfrac", "msqrt", "mroot", "msub",
+        "msup", "msubsup", "munder", "mover", "munderover", "mtable", "mtr", "mtd",
+        "mspace", "mstyle", "mpadded", "mphantom", "menclose", "semantics",
+        "annotation", "annotation-xml",
+    };
 
     private static readonly HashSet<string> KnownHtml = new(StringComparer.OrdinalIgnoreCase)
     {

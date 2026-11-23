@@ -1,0 +1,19 @@
+<div class="icon">
+<svg viewBox="0 0 24 24" width="24" height="24">
+<defs>
+<clipPath id="clip">
+<rect width="24" height="24" />
+</clipPath>
+</defs>
+<g clip-path="url(#clip)">
+<path d="M12 2 L22 22 L2 22 Z" fill="@Color"/>
+<circle cx="12" cy="16" r="1.5"></circle>
+<text x="12" y="10">@Label</text>
+</g>
+</svg>
+</div>
+
+@code {
+    [Parameter] public string Color { get; set; } = "currentColor";
+    [Parameter] public string Label { get; set; } = "";
+}

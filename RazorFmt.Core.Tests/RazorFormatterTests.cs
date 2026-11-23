@@ -1114,6 +1114,88 @@ public class RazorFormatterTests
         Assert.Equal(expected, F(expected));
     }
 
+    [Theory]
+    [InlineData("foreach (var i in items) {")]
+    [InlineData("if (x == 0) {")]
+    [InlineData("for (var i = 0; i < n; i++) {")]
+    [InlineData("while (more) {")]
+    [InlineData("using (var s = Open()) {")]
+    [InlineData("lock (gate) {")]
+    public void IndentsSameLineCSharpBraceInMixedCodeBlock(string header)
+    {
+        string input = "@{\nvar x = 1;\n<p>@x</p>\n" + header + "\n<span>@x</span>\n}\n}\n";
+        string expected =
+            "@{\n" +
+            "    var x = 1;\n" +
+            "    <p>@x</p>\n" +
+            "    " + header + "\n" +
+            "        <span>@x</span>\n" +
+            "    }\n" +
+            "}\n";
+        var result = Fmt.Format(input);
+        Assert.True(result.Success, string.Join(", ", result.Diagnostics));
+        Assert.Equal(expected, result.FormattedText);
+        Assert.Equal(expected, F(expected));
+    }
+
+    [Fact]
+    public void IndentsDoWhileInMixedCodeBlock()
+    {
+        const string input = "@{\n<p>start</p>\ndo {\n<span>x</span>\n} while (next());\n}\n";
+        const string expected =
+            "@{\n" +
+            "    <p>start</p>\n" +
+            "    do {\n" +
+            "        <span>x</span>\n" +
+            "    } while (next());\n" +
+            "}\n";
+        var result = Fmt.Format(input);
+        Assert.True(result.Success, string.Join(", ", result.Diagnostics));
+        Assert.Equal(expected, result.FormattedText);
+    }
+
+    [Fact]
+    public void StillRejectsUnmatchedBraceAfterPlainText()
+    {
+        // "for all {" is not a C# header, so its brace does not open a block and
+        // the extra closing brace is still reported.
+        var result = Fmt.Format("@if (a) {\n<p>\nfor all {\n</p>\n}\n}\n");
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Code == "RF022");
+    }
+
+    [Fact]
+    public void NestsSvgAndMathMlElements()
+    {
+        const string input =
+            "<svg>\n<defs>\n<linearGradient id=\"g1\">\n<stop offset=\"0\" />\n</linearGradient>\n" +
+            "<filter id=\"f\">\n<feGaussianBlur stdDeviation=\"2\" />\n</filter>\n</defs>\n" +
+            "<g>\n<circle r=\"4\"/>\n<path d=\"M0 0\"></path>\n</g>\n</svg>\n" +
+            "<math>\n<mrow>\n<mi>x</mi>\n</mrow>\n</math>\n";
+        const string expected =
+            "<svg>\n" +
+            "    <defs>\n" +
+            "        <linearGradient id=\"g1\">\n" +
+            "            <stop offset=\"0\" />\n" +
+            "        </linearGradient>\n" +
+            "        <filter id=\"f\">\n" +
+            "            <feGaussianBlur stdDeviation=\"2\" />\n" +
+            "        </filter>\n" +
+            "    </defs>\n" +
+            "    <g>\n" +
+            "        <circle r=\"4\"/>\n" +
+            "        <path d=\"M0 0\"></path>\n" +
+            "    </g>\n" +
+            "</svg>\n" +
+            "<math>\n" +
+            "    <mrow>\n" +
+            "        <mi>x</mi>\n" +
+            "    </mrow>\n" +
+            "</math>\n";
+        Assert.Equal(expected, F(input));
+        Assert.Equal(expected, F(expected));
+    }
+
     [Fact]
     public void FormatsCodeBlockWithTabsAtOneLevel()
     {

@@ -1,0 +1,22 @@
+@{
+var total = 0;
+<h2>Items</h2>
+foreach (var item in Items) {
+total += item.Count;
+<p>@item.Name</p>
+if (item.Count > 10) {
+<strong>Large</strong>
+} else {
+<span>@item.Count</span>
+}
+}
+do {
+<em>@total</em>
+} while (false);
+}
+
+@code {
+    private List<Item> Items { get; set; } = new();
+
+    private sealed record Item(string Name, int Count);
+}

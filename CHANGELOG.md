@@ -5,6 +5,17 @@ All notable changes to RazorFmt are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Mixed Razor/markup `@{ ... }` blocks that use plain C# statements with a
+  same-line brace, such as `foreach (var x in xs) {`, `if (...) {`, or
+  `do {`, are no longer rejected with `RF022`.
+- SVG containers such as `<defs>`, `<clipPath>`, `<linearGradient>`, `<mask>`,
+  and `<filter>` are no longer treated as void elements, so SVG with child
+  elements or explicit closing tags is no longer rejected with `RF020`.
+- SVG and MathML elements such as `<g>`, `<path>`, and `<mrow>` now indent
+  their children.
+
 ## [0.7.0] - 2026-11-13
 
 ### Added

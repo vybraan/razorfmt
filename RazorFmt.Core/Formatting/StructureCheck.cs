@@ -113,7 +113,7 @@ internal static class StructureCheck
                         errors.Add(new FormatterDiagnostic("RF022", "Unmatched closing brace", line + 1));
                     else braces.Pop();
                 }
-                if (OpensRazorBrace(text))
+                if (OpensRazorBrace(text) || (braces.Count > 0 && OpensCSharpBrace(text)))
                     braces.Push(line + 1);
             }
 
@@ -255,6 +255,35 @@ internal static class StructureCheck
         (text == "{" ||
          (text.EndsWith('{') &&
           (text[0] == '@' || text[0] == '}' || RazorHeaders.StartsBlock(text))));
+
+    private static readonly string[] CSharpHeaderKeywords =
+    {
+        "if", "foreach", "for", "while", "switch", "using", "lock",
+    };
+
+    /// <summary>
+    /// Inside a Razor brace block, a plain C# statement such as
+    /// <c>foreach (var x in xs) {</c> or <c>do {</c> also opens a brace. The
+    /// keyword must be followed by a complete <c>(...)</c> header, so text like
+    /// <c>for all {</c> does not match.
+    /// </summary>
+    private static bool OpensCSharpBrace(string text)
+    {
+        if (!text.EndsWith('{')) return false;
+        if (text == "do {" || text == "do{") return true;
+
+        foreach (var keyword in CSharpHeaderKeywords)
+        {
+            if (!text.StartsWith(keyword, StringComparison.Ordinal)) continue;
+            int at = keyword.Length;
+            while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+            if (at >= text.Length || text[at] != '(') continue;
+
+            int close = CSharpBlockFormatter.FindMatchingParen(text, at);
+            return close > at && text[(close + 1)..^1].Trim().Length == 0;
+        }
+        return false;
+    }
 
     private static int TagEnd(
         string text,
